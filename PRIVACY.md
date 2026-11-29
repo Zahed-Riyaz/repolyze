@@ -1,6 +1,6 @@
 # Repolyze privacy policy
 
-_Last updated: 27 October 2026_
+_Last updated: 29 November 2026_
 
 Repolyze is a Chrome extension that helps you contribute to GitHub repositories. It has **no server of its own**: everything runs in your browser. The developer collects nothing. There are no accounts, analytics, telemetry, ads or tracking, and your data is never sold or shared.
 
@@ -15,6 +15,7 @@ These are kept in Chrome's local extension storage (`chrome.storage.local`) on y
 | Chat history, per repository (up to 50 messages) | Showing past answers | Until you click **Clear** or uninstall |
 | Your stack profile (languages and topics from your own public repositories and bio) and any edits you make to it | Showing which issues fit your skills | Refreshed daily while signed in; deleted on sign-out (your edits are kept) |
 | Copies of GitHub API responses | Saving your GitHub quota | Up to 3 days, size-capped; those read with your token are deleted on sign-out |
+| Repo maps: a repository's file paths, which files import which, file sizes, the names of functions and classes each file defines, and any one-line file descriptions written by **Explain** | Showing **How it runs** without reading the repo again | The 20 most recent repos; maps of private repos are deleted on sign-out |
 | Settings, such as whether the guide card shows on issue pages | Remembering your choices | Until you change them or uninstall |
 
 Uninstalling the extension deletes all of it.
@@ -27,20 +28,22 @@ Repolyze sends data only to the services it needs, and only when you use them.
 - **The AI provider you choose** (Groq, Google Gemini, OpenAI or Anthropic). This happens only when you ask a question in **Ask**. What is sent:
   - your question and recent messages in that chat;
   - excerpts of the repository's files;
-  - the text of the issue or pull request you're asking about, if any.
+  - the text of the issue or pull request you're asking about, if any;
+  - when you click **Explain it** or **Explain this map**: the repo map (file paths and how the files connect);
+  - when you click **Fill the gaps with AI** under **How does … work?**: your question and a numbered list of the repository's function names, with their file paths, line numbers and one-line descriptions. No file contents are sent for this step.
 
-  The request goes straight from your browser to the provider, using your own API key, and that provider's privacy policy applies. Nothing goes to an AI provider when you browse, open an issue or pull request brief, or view the guide card.
+  The request goes straight from your browser to the provider, using your own API key, and that provider's privacy policy applies. Nothing goes to an AI provider when you browse, open an issue or pull request brief, view the guide card, open the repo map, or trace a feature by name.
 - **Ollama** (`localhost:11434`). If you choose Ollama, questions go to a model on your own computer and never leave it.
 
 Repolyze does **not** read your browsing history. It looks at the address of the active tab only to tell which GitHub repository, issue or pull request you're on. On GitHub issue pages it adds a small guide card. It reads the page's address to do that, never your activity on the page, and it never posts, clicks or changes anything on GitHub.
 
 ## Private repositories
 
-If your GitHub token can access a private repository, Repolyze can read it the same way as a public one. Its contents are cached locally (deleted on sign-out). They are sent to your AI provider only if you ask about that repository in **Ask**. Choose Ollama if that code must stay on your machine.
+If your GitHub token can access a private repository, Repolyze can read it the same way as a public one. It maps a private repository only after you click to allow it. Its contents and its map are cached locally (deleted on sign-out). They are sent to your AI provider only if you ask about that repository in **Ask**. Choose Ollama if that code must stay on your machine.
 
 ## Your control
 
-- **Sign out** in Settings removes your token, your profile and everything read with your token. To revoke the app's access on GitHub, go to GitHub → Settings → Applications → Authorized OAuth Apps.
+- **Sign out** in Settings removes your token, your profile and everything read with your token, including maps of private repositories. To revoke the app's access on GitHub, go to GitHub → Settings → Applications → Authorized OAuth Apps.
 - **Clear** in Ask deletes a repository's chat history.
 - Turn off the guide card on issue pages in Settings.
 - Uninstall the extension to delete everything it stored.
