@@ -9,7 +9,7 @@ const { validateKeys } = require("../eval/answers/validate");
 const REPOS_DIR = path.join(__dirname, "..", "eval", "repos");
 
 test("the committed keys are valid", () => {
-  const problems = validateKeys(require("../eval/answers/questions"), { reposDir: REPOS_DIR });
+  const problems = validateKeys(require("../eval/answers/questions"), { reposDir: REPOS_DIR, final: true });
   assert.deepEqual(problems, []);
 });
 
