@@ -1,0 +1,60 @@
+// eval/answers/ollama.js — the answer eval's Ollama harness (no real Ollama needed)
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { wrapOllamaFetch, truncatedInLog, EVAL_ENV } = require("../eval/answers/ollama");
+
+// A fake Ollama: records each request, answers with the given NDJSON lines
+function fakeOllama(lines) {
+  const calls = [];
+  const inner = async (url, init) => {
+    calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+    return new Response(lines.map(l => JSON.stringify(l)).join("\n") + "\n");
+  };
+  return { inner, calls };
+}
+const chatBody = { model: "llama3.1:8b", stream: true, messages: [{ role: "system", content: "abcd" }, { role: "user", content: "123456" }], options: { temperature: 0.2, num_ctx: 16384 } };
+const post = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+test("wrapper merges temperature and seed, keeps num_ctx, rewrites the port", async () => {
+  const { inner, calls } = fakeOllama([{ done: true, prompt_eval_count: 1, eval_count: 1 }]);
+  const f = wrapOllamaFetch({ inner, target: "http://127.0.0.1:11435", temperature: 0, seed: 42, onCall() {} });
+  await (await f("http://localhost:11434/api/chat", post(chatBody))).text();
+  assert.equal(calls[0].url, "http://127.0.0.1:11435/api/chat");
+  assert.deepEqual(calls[0].body.options, { num_ctx: 16384, temperature: 0, seed: 42 });
+  assert.equal(calls[0].body.model, "llama3.1:8b");
+});
+
+test("wrapper passes the stream through and reports the final counts", async () => {
+  const lines = [{ message: { content: "Hi" }, done: false }, { done: true, prompt_eval_count: 900, eval_count: 12 }];
+  const { inner } = fakeOllama(lines);
+  const seen = [];
+  const f = wrapOllamaFetch({ inner, target: "http://127.0.0.1:11435", temperature: 0, seed: 42, onCall: (c) => seen.push(c) });
+  const text = await (await f("http://localhost:11434/api/chat", post(chatBody))).text();
+  assert.equal(text, lines.map(l => JSON.stringify(l)).join("\n") + "\n");
+  assert.deepEqual(seen, [{ numCtx: 16384, promptChars: 10, promptEvalCount: 900, evalCount: 12, done: true }]);
+});
+
+test("a stream with no done line reports done:false", async () => {
+  const { inner } = fakeOllama([{ message: { content: "Hi" }, done: false }]);
+  const seen = [];
+  const f = wrapOllamaFetch({ inner, target: "http://127.0.0.1:11435", temperature: 0, seed: 42, onCall: (c) => seen.push(c) });
+  await (await f("http://localhost:11434/api/chat", post(chatBody))).text();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].done, false);
+});
+
+test("non-chat URLs go to inner unchanged", async () => {
+  const { inner, calls } = fakeOllama([]);
+  const f = wrapOllamaFetch({ inner, target: "http://127.0.0.1:11435", temperature: 0, seed: 42, onCall() {} });
+  await f("https://example.com/x", { method: "GET" });
+  assert.equal(calls[0].url, "https://example.com/x");
+});
+
+test("truncatedInLog finds Ollama's warning", () => {
+  assert.equal(truncatedInLog('level=WARN msg="truncating input prompt" limit=8192 prompt=9100'), true);
+  assert.equal(truncatedInLog("level=INFO msg=ok"), false);
+});
+
+test("the eval server's settings are fixed", () => {
+  assert.deepEqual(EVAL_ENV, { OLLAMA_HOST: "127.0.0.1:11435", OLLAMA_NUM_PARALLEL: "1", OLLAMA_MAX_LOADED_MODELS: "1", OLLAMA_KEEP_ALIVE: "10m" });
+});
