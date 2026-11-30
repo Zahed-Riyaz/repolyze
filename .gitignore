@@ -3,3 +3,5 @@
 .env
 node_modules/
 .superpowers/
+eval/repos/
+eval/answers/results/
