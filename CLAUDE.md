@@ -371,10 +371,11 @@ Two different things, kept apart on purpose:
   |---|---|---|---|---|---|---|
   | First run, signed in | 3/3 | 0/3 | 0/3 | 1/3 | 0/3 | 4/15 |
   | After the first fixes, signed in | 3/3 | 3/3 | 2/3 | 3/3 | 0/3 | 11/15 |
-  | Now, signed in | 3/3 | 3/3 | 3/3 | 3/3 | 0/3 | **12/15** |
+  | Best, signed in | 3/3 | 3/3 | 3/3 | 3/3 | 0/3 | 12/15 |
+  | Now (re-run 2026-11-30), signed in | 3/3 | 3/3 | 2/3 | 3/3 | 0/3 | **11/15** |
   | Now, signed out | 3/3 | 0/3 | 0/3 | 1/3 | 0/3 | 4/15 |
 
-  What moved it: instruction words in the prompt ("…which test to add") stopped counting as search terms; names ending a sentence were recognised; named functions always make the excerpt; the brief searches code for the issue's key words when nothing points at a file; a PR's changed files' imports are always followed; code names ranked so tool names and env vars don't crowd out the function that matters; product names (GitHub) no longer count as code names; a named function's definition is always sent. Signed out, nothing looks inside files, so levels 2+ mostly fail — the case for signing in. Level 5 needs the model to pick files.
+  What moved it: instruction words in the prompt ("…which test to add") stopped counting as search terms; names ending a sentence were recognised; named functions always make the excerpt; the brief searches code for the issue's key words when nothing points at a file; a PR's changed files' imports are always followed; code names ranked so tool names and env vars don't crowd out the function that matters; product names (GitHub) no longer count as code names; a named function's definition is always sent. Signed out, nothing looks inside files, so levels 2+ mostly fail — the case for signing in. Level 5 needs the model to pick files. Since the best run, issue 9 (the guide card remembering collapse) reads the right files but no longer sends `startGuide`'s definition in `content.js`, so it's 11/15 now.
 - **Caveats:** we wrote the issues knowing the code (bias, even at level 4–5); this repo is small; the on-disk code search only approximates GitHub's ranking; it measures **retrieval**, not whether the final answer is right.
 - **Adding to it:** whenever an answer disappoints — here or on a real repo — write the issue as a user would (no file names past level 2), fill in what a correct answer must reach, and run the eval before and after a change. Fix causes that generalise; don't tune the code to these issues alone.
 
