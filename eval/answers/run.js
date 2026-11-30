@@ -151,7 +151,13 @@ function printComparison(cmp) {
 async function main() {
   const args = R.parseArgs(process.argv.slice(2));
   if (args.probe) return require("./probe").main({ model: MODEL });
-  const questions = selectQuestions(require("./questions"), args);
+  const allQuestions = require("./questions");
+  const problems = require("./validate").validateKeys(allQuestions, { reposDir: REPOS_DIR, final: args.set === "all" || args.set === "holdout" });
+  if (problems.length) {
+    console.error(`The answer keys have ${problems.length} problem(s); fix them before running:\n  ${problems.join("\n  ")}`);
+    process.exit(1);
+  }
+  const questions = selectQuestions(allQuestions, args);
   if (!questions.length) { console.error("No questions match. (questions.js has none yet, or the filter matches none.)"); process.exit(1); }
 
   // 1. The owner's Ollama mustn't hold a model: two 8B models don't fit in 16 GB
