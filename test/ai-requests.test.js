@@ -81,6 +81,16 @@ test("chat history is kept newest-first within its budget, skips errors, and ope
 });
 
 // ── Retrieval choices ────────────────────────────────────────────────────────
+test("follow-ups answer only the new question: no restating earlier answers, and a correction replaces the old answer", () => {
+  const history = [{ role: "user", text: "Three concepts to learn?" }, { role: "assistant", text: "1. Repo map design…" }];
+  for (const h of [[], history]) { // the same rules whether or not there's history yet, so the prompt prefix stays cacheable
+    const { system } = pure.buildChatPrompt({ repo: { owner: "o", repo: "r" }, context: "c", question: "I meant JavaScript concepts", history: h });
+    assert.match(system, /follow-up, answer only the new question/i);
+    assert.match(system, /don't repeat or summari[sz]e your earlier answers/i);
+    assert.match(system, /corrects you or says they meant something else[^.]*new answer[^.]*instead of restating/i);
+  }
+});
+
 test("mentionedFiles finds files named in the question by path or file name", () => {
   const entries = ["src/brief.js", "src/launch/timer.ts", "README.md", "docs"].map(p => ({ path: p, type: p.includes(".") ? "blob" : "tree" }));
   assert.deepEqual(plain(pure.mentionedFiles("What does brief.js do, and how does `src/launch/timer.ts` tick?", entries)), ["src/brief.js", "src/launch/timer.ts"]);
