@@ -20,6 +20,7 @@ const { createRepoServer } = require("../serve");
 const O = require("./ollama");
 const S = require("./score");
 const R = require("./report");
+const Chart = require("./chart");
 
 const HERE = __dirname;
 const REPOS_DIR = path.join(HERE, "..", "repos");
@@ -214,17 +215,28 @@ async function main() {
     const out = path.join(RESULTS_DIR, `${stamp}.json`);
     fs.writeFileSync(out, JSON.stringify(run, null, 2));
     printSummary(R.summarise(results));
+    let baseline = null, comparison = null;
     if (args.compare) {
       const file = path.join(BASELINES_DIR, `${args.compare}.json`);
       if (!fs.existsSync(file)) console.log(`\nNo baseline named ${args.compare}`);
-      else printComparison(R.compareRuns(JSON.parse(fs.readFileSync(file, "utf8")), run, { force: args.force }));
+      else {
+        baseline = JSON.parse(fs.readFileSync(file, "utf8"));
+        comparison = R.compareRuns(baseline, run, { force: args.force });
+        printComparison(comparison);
+      }
     }
+    // The run as a chart page, next to its results (scores only, never answers)
+    const report = out.replace(/\.json$/, ".html");
+    fs.writeFileSync(report, Chart.renderReport(run, { baseline, comparison }));
     if (args.saveBaseline) {
       fs.mkdirSync(BASELINES_DIR, { recursive: true });
-      fs.writeFileSync(path.join(BASELINES_DIR, `${args.saveBaseline}.json`), JSON.stringify(R.toBaseline(run), null, 2));
-      console.log(`\nSaved baseline ${args.saveBaseline}`);
+      const saved = R.toBaseline(run);
+      fs.writeFileSync(path.join(BASELINES_DIR, `${args.saveBaseline}.json`), JSON.stringify(saved, null, 2));
+      fs.writeFileSync(path.join(BASELINES_DIR, `${args.saveBaseline}.html`), Chart.renderReport(saved));
+      fs.writeFileSync(path.join(BASELINES_DIR, "history.html"), Chart.renderHistory(Chart.loadBaselines(BASELINES_DIR)));
+      console.log(`\nSaved baseline ${args.saveBaseline} (+ ${args.saveBaseline}.html, history.html)`);
     }
-    console.log(`\nResults: ${path.relative(process.cwd(), out)} · server log: ${path.relative(process.cwd(), logPath)}`);
+    console.log(`\nResults: ${path.relative(process.cwd(), out)} · chart: ${path.relative(process.cwd(), report)} · server log: ${path.relative(process.cwd(), logPath)}`);
   } finally {
     await evalServer.stop();
   }
