@@ -21,58 +21,20 @@ const fs = require("fs");
 const path = require("path");
 const { loadPanel } = require("../test/helpers/panel");
 const ISSUES = require("./issues");
+const { createRepoServer } = require("./serve");
 
 const ROOT = path.join(__dirname, "..");
-const SKIP = new Set([".git", "node_modules", "eval"]);
 const REPO = { owner: "local", repo: "this-repo" };
-
-function walk(dir, out = []) {
-  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
-    if (SKIP.has(e.name)) continue;
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.isDirectory()) walk(rel, out);
-    else out.push({ path: rel, type: "blob", size: fs.statSync(path.join(ROOT, rel)).size });
-  }
-  return out;
-}
-const TREE = walk("");
-// Issues name files the way a reporter would (retrieval.js); the tree has extension/shared/retrieval.js
-const fullPath = (name) => TREE.find(e => e.path === name || e.path.endsWith("/" + name))?.path || name;
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 // GitHub, served from disk; AI hosts pass through only when a real model is configured
 const useAI = !!(process.env.EVAL_AI_PROVIDER && process.env.EVAL_AI_KEY);
 const anonymous = process.argv.includes("--anonymous");
-
-// GitHub code search, approximated from disk: code files containing every word,
-// most mentions first (GitHub ranks differently, but finds the same files)
-function localCodeSearch(q) {
-  const words = q.split(/\s+/).filter(w => w && !w.startsWith("repo:")).map(w => w.toLowerCase());
-  return TREE.filter(e => /\.(m?js|ts|py|go|rs|json|html|css)$/.test(e.path))
-    .map(e => {
-      const text = fs.readFileSync(path.join(ROOT, e.path), "utf8").toLowerCase();
-      const counts = words.map(w => text.split(w).length - 1);
-      return { path: e.path, hits: counts.every(c => c > 0) ? counts.reduce((a, b) => a + b, 0) : 0 };
-    })
-    .filter(r => r.hits).sort((a, b) => b.hits - a.hits).map(r => ({ path: r.path }));
-}
 const realFetch = globalThis.fetch;
-async function fetchLocal(url, init) {
-  const u = new URL(url);
-  if (u.host === "raw.githubusercontent.com") {
-    const p = decodeURIComponent(u.pathname.split("/").slice(4).join("/"));
-    return TREE.some(e => e.path === p) ? new Response(fs.readFileSync(path.join(ROOT, p), "utf8")) : new Response("404", { status: 404 });
-  }
-  if (u.host === "api.github.com") {
-    const p = u.pathname.replace(`/repos/${REPO.owner}/${REPO.repo}`, "");
-    if (p === "") return json({ default_branch: "main" });
-    if (p === "/git/trees/HEAD") return json({ tree: TREE });
-    if (u.pathname === "/search/code") return json({ items: localCodeSearch(u.searchParams.get("q") || "").slice(0, Number(u.searchParams.get("per_page")) || 5) });
-    return json({ message: "Not Found" }, 404);
-  }
-  if (useAI) return realFetch(url, init);
-  throw new Error("no model in this eval run"); // → the picker falls back to path ranking
-}
+const server = createRepoServer({ root: ROOT, repo: REPO, skip: [".git", "node_modules", "eval"], passthrough: useAI ? realFetch : null });
+const TREE = server.tree;
+const fetchLocal = server.fetch;
+// Issues name files the way a reporter would (retrieval.js); the tree has extension/shared/retrieval.js
+const fullPath = (name) => TREE.find(e => e.path === name || e.path.endsWith("/" + name))?.path || name;
 
 const SUMMARY = (n) => `Summarise issue #${n} in two sentences: what's broken or missing, and what "done" looks like. Then give numbered steps to fix it, each naming the file and function to change and what to change, including how to reproduce it first and which test to add.`;
 
