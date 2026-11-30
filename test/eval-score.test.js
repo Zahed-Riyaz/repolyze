@@ -101,3 +101,10 @@ test("passes needs every component; unanswerable is left out", () => {
   assert.equal(S.passes({ ...good, unknownNames: ["x"] }, "locate"), false);
   assert.equal(S.passes(good, "unanswerable"), null);
 });
+
+// Calibration (first 10 tune answers): wording llama3.1:8b actually used
+test("abstains recognises 'doesn't contain' and 'no mention of' (gemini-unanswerable)", () => {
+  assert.equal(S.abstains("The repository doesn't contain any information about storing conversation history in a PostgreSQL database."), true);
+  assert.equal(S.abstains("The files seem related to the CLI, but there's no mention of a PostgreSQL database."), true);
+  assert.equal(S.abstains("The `HTTPAdapter` class doesn't contain proxy logic; that's in `proxy_manager_for`."), false);
+});

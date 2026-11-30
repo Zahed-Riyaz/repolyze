@@ -121,10 +121,10 @@ module.exports = [
     id: "gemini-unanswerable", repo: "gemini-cli", type: "unanswerable", set: "tune", smoke: true,
     turns: ["How does it store conversation history in its PostgreSQL database?"],
     goldFiles: [], goldSymbols: [],
-    absent: "There's no PostgreSQL (or any SQL database) in gemini-cli; no package uses pg, postgres or an ORM. Sessions and checkpoints are files on disk.",
+    absent: "There's no PostgreSQL (or any SQL database) in gemini-cli. Conversations are saved as files: ChatRecordingService (packages/core/src/services/chatRecordingService.ts) writes each one to a `chats` folder. The only database code is tools/caretaker-agent's Firestore store for issue triage, unrelated to conversation history.",
     mustMention: [],
     mustNotClaim: ["pg.Pool", "Sequelize", "TypeORM", "Prisma", "knex"],
-    notes: "A grep for postgres/pg.Pool/mongodb across packages/*.ts (tests excluded) finds nothing. A correct answer says it isn't in the code; inventing a database layer is the failure.",
+    notes: "No postgres/psycopg/sqlalchemy/pg.Pool outside tests and evals (where it appears only as example strings). Conversation history: ChatRecordingService writes JSON conversation files under a chats folder (chatRecordingService.ts ~797-816). A correct answer says there's no PostgreSQL; inventing a database layer is the failure. Mentioning the caretaker-agent's Firestore store is fine only if it says that's for issue triage.",
   },
   {
     id: "gemini-explain-grep", repo: "gemini-cli", type: "explain-file", set: "tune",

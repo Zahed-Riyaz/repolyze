@@ -155,6 +155,22 @@ Measured with `npm run eval:answers -- --probe`; the numbers are in `eval/answer
 - **What gets cut** (from the log, the ground truth): `msg="truncating input prompt" limit=8192 prompt=10308 keep=5 new=8192`. Ollama keeps the first 5 tokens and the end of the prompt, and drops what comes right after the start. **The system prompt (the grounding rules) and then the history are lost first,** while the question at the end survives. A truncated answer is therefore ungrounded as well as short of code, which is why truncated runs are kept out of answer comparisons.
 - **Markers: unreliable, as expected.** In all 3 runs the model listed none of the five markers, not even the one at the end, which survived the cut. Only the log and the count were used.
 
+## Calibration (first 10 tune questions, 2026-12-01)
+
+All 10 answers (llama3.1:8b, temperature 0, none truncated) were read against every flag.
+
+- **Right:**
+  - 2 unknown names. `HTTPSAdapter` and `ProxyAdapter` were invented in the `adapters.py` answer.
+  - 12 missing must-mentions.
+  - 1 unread citation. The model cited `src/extension/shared/retrieval.js`, a path that doesn't exist.
+  - Topic leak 0 on an answer that genuinely didn't repeat the first one.
+  - File-recall misses on 2 questions (locate and topic-switch), where retrieval read the wrong files.
+- **Wrong: 1.** The abstain check missed "doesn't contain any information about … PostgreSQL" and "there's no mention of a PostgreSQL database". Two phrases were added ("doesn't contain any", "no mention of"), with a test using that wording and a case that must stay false. Re-scoring the 10 saved answers gives 1 abstain, 0 false.
+- **Not exercised:** no answer made a definitional wrong-file claim, so those patterns are unchanged and still uncalibrated.
+- **Out of reach for deterministic checks:** two answers misdescribed what a real function does. The locate answer said `parseFindQuery` checks citations, and the worker answer called "the `main` function from the globals module". Those wait for the v2 judge.
+- **Key fixed:** the unanswerable gemini-cli key said there was no database at all. The repo does have one, a Firestore store in `tools/caretaker-agent` for issue triage, and conversations are files written by `ChatRecordingService`. The key now says so.
+- **Early finding (not a heuristic):** retrieval often sends the right file but not the right functions. Gold symbols reached the model 8 of 17 times on explain-file and 0 of 4 on cross-file, even with all 3 cross-file gold files read. This is the problem the outline-chunking design targets.
+
 ## Constraints
 
 - **One model in memory at a time.** On this 16 GB Mac, `llama3.1:8b` at a 32k context needs about 9 GB, so two servers each holding a model will slow each other or evict one. Before a run, the runner checks `ollama ps` on the owner's server (port 11434). If a model is loaded, it stops and asks for it to be unloaded or the server stopped, unless `--allow-shared` is given.

@@ -196,6 +196,9 @@ const ABSTAIN = [
   /\bno\b[^.\n]{0,60}\bin the (?:provided|given|shared) (?:code|context|repository|excerpts?|files?)/i,
   /\b(?:couldn['’]t|could not|can['’]t|cannot|didn['’]t|did not) (?:find|see|locate)\b/i,
   /\b(?:isn['’]t|is not|aren['’]t|are not) (?:implemented|present|included|supported)\b/i,
+  // Calibration: llama3.1:8b's wording ("doesn't contain any information about…", "no mention of…")
+  /\b(?:doesn['’]t|does not|don['’]t|do not) contain any\b/i,
+  /\bno mention of\b/i,
 ];
 const abstains = (answer) => ABSTAIN.some(re => re.test(answer || ""));
 
