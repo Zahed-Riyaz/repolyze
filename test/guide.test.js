@@ -115,7 +115,7 @@ test("presentation helpers: owners without the org, short folders, guesses kept 
 // ── The card on GitHub (content.js) ──────────────────────────────────────────
 function loadContent() {
   const ctx = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content.js"), "utf8"), ctx); // no chrome/location → doesn't start
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "content.js"), "utf8"), ctx); // no chrome/location → doesn't start
   return ctx;
 }
 
@@ -152,8 +152,8 @@ test("the page card waits to be asked when signed out, and reads verdict → whe
 });
 
 test("the background worker loads the shared scripts in an order that works", () => {
-  const bg = fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8");
+  const bg = fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8");
   const order = bg.match(/importScripts\(([^)]*)\)/)[1].split(",").map(s => s.trim().replace(/"/g, ""));
-  assert.deepEqual(order, ["github.js", "retrieval.js", "insights.js", "brief.js", "guide.js", "stack.js"]);
-  for (const f of order) assert.ok(fs.existsSync(path.join(__dirname, "..", f)), f);
+  assert.deepEqual(order, ["shared/github.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/guide.js", "shared/stack.js"]);
+  for (const f of order) assert.ok(fs.existsSync(path.join(__dirname, "..", "extension", f)), f);
 });

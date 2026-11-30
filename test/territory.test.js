@@ -651,8 +651,8 @@ function tabsPanel(openTabs = []) {
 test("Open the map opens the repo's map tab, or focuses the one already open and highlights the file", async () => {
   const a = tabsPanel();
   await a.panel.fn.openMapTab({ owner: "o", repo: "r" }, "src/a.ts");
-  assert.deepEqual(a.created, ["chrome-extension://id/map.html?repo=o%2Fr&file=src%2Fa.ts"]);
-  const b = tabsPanel([{ id: 7, url: "chrome-extension://id/map.html?repo=o%2Fr" }]);
+  assert.deepEqual(a.created, ["chrome-extension://id/map/map.html?repo=o%2Fr&file=src%2Fa.ts"]);
+  const b = tabsPanel([{ id: 7, url: "chrome-extension://id/map/map.html?repo=o%2Fr" }]);
   await b.panel.fn.openMapTab({ owner: "o", repo: "r" }, "src/a.ts");
   assert.deepEqual(b.created, []);
   assert.deepEqual(plain(b.updated), [[7, { active: true }]]);

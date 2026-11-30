@@ -12,8 +12,8 @@
 const fs = require("fs");
 const path = require("path");
 
-const ROOT = path.join(__dirname, "..", "..");
-const SCRIPTS = ["github.js", "retrieval.js", "insights.js", "brief.js", "flow.js", "guide.js", "pr-brief.js", "ask-focus.js", "ollama.js", "auth.js", "stack.js", "territory.js", "feature.js", "sidepanel.js"];
+const ROOT = path.join(__dirname, "..", "..", "extension");
+const SCRIPTS = ["shared/github.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/flow.js", "shared/guide.js", "panel/pr-brief.js", "panel/ask-focus.js", "panel/ollama.js", "panel/auth.js", "shared/stack.js", "map/territory.js", "map/feature.js", "panel/sidepanel.js"];
 const SOURCE = SCRIPTS.map(f => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n;\n");
 
 // ── Minimal DOM ──────────────────────────────────────────────────────────────

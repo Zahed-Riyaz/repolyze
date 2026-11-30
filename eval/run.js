@@ -36,6 +36,8 @@ function walk(dir, out = []) {
   return out;
 }
 const TREE = walk("");
+// Issues name files the way a reporter would (retrieval.js); the tree has extension/shared/retrieval.js
+const fullPath = (name) => TREE.find(e => e.path === name || e.path.endsWith("/" + name))?.path || name;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 // GitHub, served from disk; AI hosts pass through only when a real model is configured
@@ -91,7 +93,7 @@ async function runOne(panel, issue, n) {
   });
   const read = [...new Set(sources.map(s => s.path))];
 
-  const need = issue.expect.files;
+  const need = issue.expect.files.map(fullPath);
   const hit = (list) => (issue.expect.any ? need.some(f => list.includes(f)) : need.every(f => list.includes(f)));
   const defs = (issue.expect.defs || []).map(name => {
     const file = need.find(f => definitionLine(panel, f, name));

@@ -57,7 +57,7 @@ window.demo={
   card(t,p,pill){$("ct").textContent=t;$("cp").innerHTML=p;$("cpill").textContent=pill||"";$("cpill").style.display=pill?"":"none";$("card").classList.remove("off");},
   hideCard(){$("card").classList.add("off");},
   go(repo,shot){window.__demoUrl="https://github.com/"+repo;$("url").textContent="github.com/"+repo;$("shot").src=shot;$("mapf").classList.remove("on");},
-  openPanel(){$("panel").classList.add("on");if(!$("panelf").src)$("panelf").src="ext/sidepanel.html";},
+  openPanel(){$("panel").classList.add("on");if(!$("panelf").src)$("panelf").src="ext/panel/sidepanel.html";},
   scroll(frameId,sel,by,ms=1400){const d=$(frameId).contentDocument;let el=sel?d.querySelector(sel):null;
     if(!el){el=[...d.querySelectorAll("*")].find(e=>{const st=getComputedStyle(e);return /(auto|scroll)/.test(st.overflowY)&&e.scrollHeight>e.clientHeight+20&&e.clientHeight>300;})||d.scrollingElement;}
     el.scrollBy({top:by,behavior:"smooth"});},

@@ -22,7 +22,7 @@ From source, until it's on the Chrome Web Store:
 
 1. Clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose this folder.
+3. Click **Load unpacked** and choose the `extension` folder.
 4. Open any GitHub repository and click the Repolyze icon.
 
 ## Set up

@@ -31,9 +31,9 @@
     }
   },
   "side_panel": {
-    "default_path": "sidepanel.html"
+    "default_path": "panel/sidepanel.html"
   },
-  "options_page": "options.html",
+  "options_page": "options/options.html",
   "background": {
     "service_worker": "background.js"
   },

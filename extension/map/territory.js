@@ -1149,8 +1149,8 @@ async function fetchRepoMap({ allowPrivate = false } = {}) {
 // The flow map lives in its own tab (map.html); one tab per repo
 async function openMapTab(repo, file = "") {
   if (!repo) return;
-  const base = chrome.runtime.getURL(`map.html?repo=${encodeURIComponent(repoKey(repo))}`);
-  const tabs = await chrome.tabs.query({ url: chrome.runtime.getURL("map.html") + "*" }).catch(() => []);
+  const base = chrome.runtime.getURL(`map/map.html?repo=${encodeURIComponent(repoKey(repo))}`);
+  const tabs = await chrome.tabs.query({ url: chrome.runtime.getURL("map/map.html") + "*" }).catch(() => []);
   const open = tabs.find(t => (t.url || "").startsWith(base));
   if (open) {
     chrome.tabs.update(open.id, { active: true });

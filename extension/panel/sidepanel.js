@@ -318,7 +318,7 @@ function handleRepoRefresh(url) {
   try { urlObj = new URL(url); } catch { return; }
 
   // The flow map tab (map.html?repo=o/r) counts as being on that repo, so Ask works from it
-  if (url.startsWith(chrome.runtime?.getURL?.("map.html") || "\0")) {
+  if (url.startsWith(chrome.runtime?.getURL?.("map/map.html") || "\0")) {
     const repo = urlObj.searchParams.get("repo");
     if (repo && /^[\w.-]+\/[\w.-]+$/.test(repo)) return handleRepoRefresh(`https://github.com/${repo}`);
   }
