@@ -79,3 +79,30 @@ test("truncatedInLog finds Ollama's warning", () => {
 test("the eval server's settings are fixed", () => {
   assert.deepEqual(EVAL_ENV, { OLLAMA_HOST: "127.0.0.1:11435", OLLAMA_NUM_PARALLEL: "1", OLLAMA_MAX_LOADED_MODELS: "1", OLLAMA_KEEP_ALIVE: "10m" });
 });
+
+test("a non-ok Ollama response is reported as not done", async () => {
+  const inner = async () => new Response("model crashed", { status: 500 });
+  const seen = [];
+  const f = wrapOllamaFetch({ inner, target: "http://127.0.0.1:11435", temperature: 0, seed: 1, onCall: (c) => seen.push(c) });
+  await (await f("http://localhost:11434/api/chat", post(chatBody))).text();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].done, false);
+});
+
+test("a run is done only when every model call finished", () => {
+  const { allCallsDone } = require("../eval/answers/ollama");
+  assert.equal(allCallsDone([{ done: false }, { done: true }]), false); // a failed picker call
+  assert.equal(allCallsDone([{ done: true }, { done: true }]), true);
+  assert.equal(allCallsDone([]), false);
+});
+
+test("startEvalServer refuses a port something is already answering on", async () => {
+  const http = require("http");
+  const srv = http.createServer((req, res) => res.end('{"version":"0.0.1"}')).listen(0);
+  await new Promise(r => srv.once("listening", r));
+  const { startEvalServer } = require("../eval/answers/ollama");
+  const log = require("path").join(require("os").tmpdir(), `ollama-test-${process.pid}.log`);
+  try {
+    await assert.rejects(startEvalServer({ logPath: log, port: srv.address().port }), /already in use/);
+  } finally { srv.close(); }
+});

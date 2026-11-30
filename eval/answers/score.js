@@ -170,8 +170,19 @@ function mentions(answer, mustMention = []) {
   return { hit: mustMention.length - missing.length, total: mustMention.length, missing };
 }
 
+// A must-not-claim name counts only when the answer asserts it: "it doesn't use
+// Redis" or "no Pinecone" in the same clause is the right answer, not a claim
+const NEGATION = /\b(?:not|no|never|none|neither|nor|without|doesn['’]t|don['’]t|isn['’]t|aren['’]t|wasn['’]t|cannot|can['’]t)\b/i;
 function claims(answer, mustNotClaim = []) {
-  return mustNotClaim.filter(c => new RegExp(`(^|[^\\w])${escapeRe(c)}(?![\\w])`, "i").test(answer || ""));
+  const text = answer || "";
+  return mustNotClaim.filter(c => {
+    for (const m of text.matchAll(new RegExp(`(^|[^\\w])${escapeRe(c)}(?![\\w])`, "gi"))) {
+      const before = text.slice(Math.max(0, m.index - 100), m.index + m[1].length);
+      const clause = before.split(/[.;!?\n](?=\s|$)/).pop();
+      if (!NEGATION.test(clause)) return true;
+    }
+    return false;
+  });
 }
 
 // Share of the first answer's 8-word sequences that reappear in this one

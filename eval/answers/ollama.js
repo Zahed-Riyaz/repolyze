@@ -26,9 +26,15 @@ const PRODUCTION_URL = "http://localhost:11434";
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // Starts `ollama serve` on the eval's port, its output appended to logPath
-async function startEvalServer({ logPath }) {
+async function startEvalServer({ logPath, port = EVAL_PORT }) {
+  const url = `http://127.0.0.1:${port}`;
+  // Something already answering here (an orphaned eval server, another Ollama) would be
+  // used silently with unknown settings and a log we can't read: refuse instead
+  if (await realFetch(`${url}/api/version`).then(r => r.ok, () => false)) {
+    throw new Error(`port ${port} is already in use by another server (an earlier eval's Ollama?) — stop it first (lsof -i :${port})`);
+  }
   const fd = fs.openSync(logPath, "a");
-  const env = { ...process.env, ...EVAL_ENV };
+  const env = { ...process.env, ...EVAL_ENV, OLLAMA_HOST: `127.0.0.1:${port}` };
   delete env.OLLAMA_CONTEXT_LENGTH; // every request sets num_ctx itself
   let spawnError = null;
   const child = spawn("ollama", ["serve"], { env, stdio: ["ignore", fd, fd] });
@@ -36,17 +42,17 @@ async function startEvalServer({ logPath }) {
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
     if (spawnError || child.exitCode != null) break;
-    try { if ((await realFetch(`${EVAL_URL}/api/version`)).ok) break; } catch { /* not up yet */ }
+    try { if ((await realFetch(`${url}/api/version`)).ok) break; } catch { /* not up yet */ }
     await sleep(250);
   }
-  const up = await realFetch(`${EVAL_URL}/api/version`).then(r => r.ok, () => false);
+  const up = child.exitCode == null && !spawnError && await realFetch(`${url}/api/version`).then(r => r.ok, () => false);
   if (!up) {
     child.kill();
     fs.closeSync(fd);
-    throw new Error(`Ollama didn't start on ${EVAL_PORT} — is it installed? (log: ${logPath})`);
+    throw new Error(`Ollama didn't start on ${port} — is it installed? (log: ${logPath})`);
   }
   return {
-    url: EVAL_URL,
+    url,
     logOffset: () => fs.statSync(logPath).size,
     logSince: (offset) => {
       const size = fs.statSync(logPath).size;
@@ -97,7 +103,11 @@ function wrapOllamaFetch({ inner = realFetch, target, temperature, seed, onCall 
     body.options = { ...(body.options || {}), temperature, seed };
     const promptChars = (body.messages || []).reduce((n, m) => n + String(m.content || "").length, 0);
     const res = await inner(rewritten, { ...init, body: JSON.stringify(body) });
-    if (!res.body) return res;
+    if (!res.ok || !res.body) {
+      // An error status (or no stream) is a call that didn't finish
+      onCall({ numCtx: body.options.num_ctx ?? null, promptChars, promptEvalCount: null, evalCount: null, done: false });
+      return res;
+    }
 
     const call = { numCtx: body.options.num_ctx ?? null, promptChars, promptEvalCount: null, evalCount: null, done: false };
     let reported = false;
@@ -132,4 +142,8 @@ function wrapOllamaFetch({ inner = realFetch, target, temperature, seed, onCall 
 
 const truncatedInLog = (text) => /truncating input prompt/i.test(text || "");
 
-module.exports = { realFetch, EVAL_ENV, EVAL_URL, startEvalServer, loadedOnOwnServer, serverSetup, wrapOllamaFetch, truncatedInLog };
+// A question's run counts only when every model call finished — the file picker's
+// call failing is swallowed by the extension (it falls back to path ranking)
+const allCallsDone = (calls) => calls.length > 0 && calls.every(c => c.done);
+
+module.exports = { realFetch, allCallsDone, EVAL_ENV, EVAL_URL, startEvalServer, loadedOnOwnServer, serverSetup, wrapOllamaFetch, truncatedInLog };

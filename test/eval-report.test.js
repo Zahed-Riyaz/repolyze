@@ -76,3 +76,26 @@ test("compareRuns reports the truncated delta and what got worse", () => {
   assert.deepEqual(r.gotBetter, []);
   assert.equal(r.byTypeDelta["cross-file"].pass, -1);
 });
+
+// Final review fixes
+test("compareRuns compares only the questions both runs have (a tune run against an all baseline)", () => {
+  const base = { setup, results: [result("a"), result("b"), result("h", { set: "holdout", truncation: { truncated: true, signals: {} } })] };
+  const cand = { setup, results: [result("a"), result("b")] };
+  const r = R.compareRuns(base, cand, {});
+  assert.equal(r.byTypeDelta["cross-file"].n, 0);
+  assert.equal(r.byTypeDelta["cross-file"].fileHit, 0);
+  assert.equal(r.truncatedDelta.holdout || 0, 0);
+});
+
+test("compareRuns refuses a different measured ratio", () => {
+  const r = R.compareRuns({ setup: { ...setup, ratio: 3.92 }, results: [] }, { setup: { ...setup, ratio: 3 }, results: [] }, {});
+  assert.match(r.refused, /ratio/);
+});
+
+test("abstaining on an answerable question is not 'better'", () => {
+  const base = { setup, results: [result("a", { type: "explain-file" })] };
+  const cand = { setup, results: [result("a", { type: "explain-file", scores: scores({ abstains: true }) })] };
+  const r = R.compareRuns(base, cand, {});
+  assert.deepEqual(r.gotBetter, []);
+  assert.ok(r.gotWorse.some(w => w.components.includes("abstains")));
+});

@@ -58,9 +58,10 @@ function toBaseline(run) {
   return copy;
 }
 
-const SETUP_FIELDS = ["ollamaVersion", "digest", "env", "temperature", "seeds"];
-// Per question: higher is better for every component
-function components(s) {
+const SETUP_FIELDS = ["ollamaVersion", "digest", "env", "temperature", "seeds", "ratio"];
+// Per question: higher is better for every component. Abstaining is right only
+// on an unanswerable question; on any other it counts against the answer.
+function components(s, type) {
   return {
     fileRecall: s.fileRecall.hit,
     symbolRecall: s.symbolRecall?.hit || 0,
@@ -69,7 +70,7 @@ function components(s) {
     wrongFile: -s.wrongFile.length,
     mustNotClaim: -s.claims.length,
     topicLeak: s.topicLeak == null ? 0 : -s.topicLeak,
-    abstains: s.abstains ? 1 : 0,
+    abstains: type === "unanswerable" ? (s.abstains ? 1 : 0) : (s.abstains ? -1 : 0),
     grounded: s.grounded?.total ? s.grounded.inContext / s.grounded.total : 1,
     pass: s.pass === true ? 1 : 0,
   };
@@ -80,7 +81,12 @@ function compareRuns(baseline, candidate, { force = false } = {}) {
   const empty = { byTypeDelta: {}, truncatedDelta: {}, gotWorse: [], gotBetter: [] };
   if (differs.length && !force) return { refused: `setup differs: ${differs.join(", ")} — use --force`, ...empty };
 
-  const a = summarise(baseline.results), b = summarise(candidate.results);
+  // Only the questions (and seeds) this run has: a tune run against an "all" baseline
+  // must not count the baseline's extra questions as losses
+  const key = (r) => `${r.id}|${r.seed}`;
+  const asked = new Set(candidate.results.map(key));
+  const baseResults = baseline.results.filter(r => asked.has(key(r)));
+  const a = summarise(baseResults), b = summarise(candidate.results);
   const byTypeDelta = {};
   for (const type of new Set([...Object.keys(a.byType), ...Object.keys(b.byType)])) {
     const x = a.byType[type] || {}, y = b.byType[type] || {};
@@ -90,13 +96,12 @@ function compareRuns(baseline, candidate, { force = false } = {}) {
   const truncatedDelta = {};
   for (const set of new Set([...Object.keys(a.truncated), ...Object.keys(b.truncated)])) truncatedDelta[set] = (b.truncated[set] || 0) - (a.truncated[set] || 0);
 
-  const key = (r) => `${r.id}|${r.seed}`;
-  const base = new Map(baseline.results.map(r => [key(r), r]));
+  const base = new Map(baseResults.map(r => [key(r), r]));
   const gotWorse = [], gotBetter = [];
   for (const r of candidate.results) {
     const old = base.get(key(r));
     if (!old || excluded(old) || excluded(r)) continue;
-    const before = components(old.scores), after = components(r.scores);
+    const before = components(old.scores, old.type), after = components(r.scores, r.type);
     const worse = Object.keys(after).filter(k => after[k] < before[k] - 1e-9);
     const better = Object.keys(after).filter(k => after[k] > before[k] + 1e-9);
     if (worse.length) gotWorse.push({ id: r.id, seed: r.seed, components: worse });

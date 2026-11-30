@@ -108,3 +108,10 @@ test("abstains recognises 'doesn't contain' and 'no mention of' (gemini-unanswer
   assert.equal(S.abstains("The files seem related to the CLI, but there's no mention of a PostgreSQL database."), true);
   assert.equal(S.abstains("The `HTTPAdapter` class doesn't contain proxy logic; that's in `proxy_manager_for`."), false);
 });
+
+test("claims ignores a name the answer says isn't used", () => {
+  assert.deepEqual(S.claims("This repository does not use Redis anywhere.", ["Redis"]), []);
+  assert.deepEqual(S.claims("It doesn't use Pinecone, Chroma or FAISS.", ["Pinecone", "Chroma", "FAISS"]), []);
+  assert.deepEqual(S.claims("requests doesn't use `urllib.request`; it uses urllib3.", ["urllib.request"]), []);
+  assert.deepEqual(S.claims("Embeddings are stored in Pinecone.", ["Pinecone"]), ["Pinecone"]);
+});

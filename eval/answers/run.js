@@ -85,7 +85,8 @@ async function runQuestion({ q, pin, evalServer, temperature, seed, ratio }) {
 
     await new Promise(r => setTimeout(r, 150)); // let the server's log catch up
     const logHit = O.truncatedInLog(evalServer.logSince(logStart));
-    const stats = calls[calls.length - 1] || { numCtx: null, promptChars: 0, promptEvalCount: null, evalCount: null, done: false };
+    // The answer's counts are the last call's; the run is done only if every call (picker too) finished
+    const stats = { ...(calls[calls.length - 1] || { numCtx: null, promptChars: 0, promptEvalCount: null, evalCount: null }), done: O.allCallsDone(calls) };
     const truncation = calls.length
       ? calls.map(c => S.truncation({ logHit, promptEvalCount: c.promptEvalCount, numCtx: c.numCtx, promptChars: c.promptChars, ratio }))
           .reduce((a, b) => ({ truncated: a.truncated || b.truncated, signals: { log: a.signals.log || b.signals.log, count: a.signals.count || b.signals.count, estimate: a.signals.estimate || b.signals.estimate } }))
