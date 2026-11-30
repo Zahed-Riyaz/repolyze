@@ -9,6 +9,10 @@
 const fs = require("fs");
 const { spawn } = require("child_process");
 
+// The real fetch, kept from load time: loadPanel() replaces global.fetch with
+// the repo stand-in, so every Ollama call here must use this one
+const realFetch = globalThis.fetch;
+
 const EVAL_PORT = 11435;
 const EVAL_ENV = {
   OLLAMA_HOST: `127.0.0.1:${EVAL_PORT}`,
@@ -32,10 +36,10 @@ async function startEvalServer({ logPath }) {
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
     if (spawnError || child.exitCode != null) break;
-    try { if ((await fetch(`${EVAL_URL}/api/version`)).ok) break; } catch { /* not up yet */ }
+    try { if ((await realFetch(`${EVAL_URL}/api/version`)).ok) break; } catch { /* not up yet */ }
     await sleep(250);
   }
-  const up = await fetch(`${EVAL_URL}/api/version`).then(r => r.ok, () => false);
+  const up = await realFetch(`${EVAL_URL}/api/version`).then(r => r.ok, () => false);
   if (!up) {
     child.kill();
     fs.closeSync(fd);
@@ -64,7 +68,7 @@ async function startEvalServer({ logPath }) {
 // Models loaded on the owner's own Ollama; [] when it isn't running
 async function loadedOnOwnServer(base = "http://127.0.0.1:11434") {
   try {
-    const res = await fetch(`${base}/api/ps`);
+    const res = await realFetch(`${base}/api/ps`);
     if (!res.ok) return [];
     return ((await res.json()).models || []).map(m => m.name);
   } catch { return []; }
@@ -72,8 +76,8 @@ async function loadedOnOwnServer(base = "http://127.0.0.1:11434") {
 
 // What a results file records about the server and model
 async function serverSetup(url, model) {
-  const { version } = await (await fetch(`${url}/api/version`)).json();
-  const { models = [] } = await (await fetch(`${url}/api/tags`)).json();
+  const { version } = await (await realFetch(`${url}/api/version`)).json();
+  const { models = [] } = await (await realFetch(`${url}/api/tags`)).json();
   const m = models.find(x => x.name === model || x.name === `${model}:latest`);
   if (!m) throw new Error(`model not pulled: ${model}`);
   return { ollamaVersion: version, model, digest: m.digest, env: { ...EVAL_ENV } };
@@ -82,7 +86,7 @@ async function serverSetup(url, model) {
 // fetch → fetch: rewrites the extension's Ollama calls to `target`, sets the
 // sampling options, and reports { numCtx, promptChars, promptEvalCount,
 // evalCount, done } for each chat call through onCall
-function wrapOllamaFetch({ inner, target, temperature, seed, onCall }) {
+function wrapOllamaFetch({ inner = realFetch, target, temperature, seed, onCall }) {
   return async (url, init = {}) => {
     const u = String(url);
     if (!u.startsWith(PRODUCTION_URL)) return inner(url, init);
@@ -128,4 +132,4 @@ function wrapOllamaFetch({ inner, target, temperature, seed, onCall }) {
 
 const truncatedInLog = (text) => /truncating input prompt/i.test(text || "");
 
-module.exports = { EVAL_ENV, EVAL_URL, startEvalServer, loadedOnOwnServer, serverSetup, wrapOllamaFetch, truncatedInLog };
+module.exports = { realFetch, EVAL_ENV, EVAL_URL, startEvalServer, loadedOnOwnServer, serverSetup, wrapOllamaFetch, truncatedInLog };

@@ -62,7 +62,7 @@ function repoIndex(pin, server) {
 // One question, one seed, through the production pipeline (sidepanel.js send path)
 async function runQuestion({ q, pin, evalServer, temperature, seed, ratio }) {
   const calls = [];
-  const ollamaFetch = O.wrapOllamaFetch({ inner: globalThis.fetch, target: evalServer.url, temperature, seed, onCall: (c) => calls.push(c) });
+  const ollamaFetch = O.wrapOllamaFetch({ inner: O.realFetch, target: evalServer.url, temperature, seed, onCall: (c) => calls.push(c) });
   const server = createRepoServer({ root: path.join(REPOS_DIR, pin.name), repo: { owner: pin.owner, repo: pin.repo }, skip: SKIP, passthrough: ollamaFetch });
   const base = { id: q.id, repo: q.repo, type: q.type, set: q.set, seed };
   const logStart = evalServer.logOffset();
@@ -195,7 +195,7 @@ async function main() {
       for (const q of questions) {
         if (probe?.interleave && results.length) {
           // Keep two questions from sharing a cached prompt prefix (it lowers prompt_eval_count)
-          await fetch(`${evalServer.url}/api/chat`, { method: "POST", body: JSON.stringify({ model: MODEL, stream: false, messages: [{ role: "user", content: "Say OK." }], options: { num_ctx: 2048, temperature: 0, seed } }) }).then(r => r.text()).catch(() => {});
+          await O.realFetch(`${evalServer.url}/api/chat`, { method: "POST", body: JSON.stringify({ model: MODEL, stream: false, messages: [{ role: "user", content: "Say OK." }], options: { num_ctx: 2048, temperature: 0, seed } }) }).then(r => r.text()).catch(() => {});
         }
         const r = await runQuestion({ q, pin: pins.get(q.repo), evalServer, temperature, seed, ratio });
         results.push(r);

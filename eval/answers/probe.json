@@ -1,0 +1,91 @@
+{
+  "ollamaVersion": "0.17.4",
+  "model": "llama3.1:8b",
+  "digest": "46e0c10c039e019119339687c3c1757cc81b9da49709a3b3924863ba87ca666e",
+  "ratio": 3.92,
+  "perRepo": {
+    "repolyze": {
+      "chars": 8076,
+      "tokens": 2036,
+      "ratio": 3.97,
+      "largeNearCap": false,
+      "smallCount": 2036,
+      "smallLogCut": false,
+      "productionCtx": 8192,
+      "productionCount": 2036,
+      "productionCut": false
+    },
+    "requests": {
+      "chars": 12983,
+      "tokens": 3392,
+      "ratio": 3.83,
+      "largeNearCap": false,
+      "smallCount": 2048,
+      "smallLogCut": true,
+      "productionCtx": 8192,
+      "productionCount": 3392,
+      "productionCut": false
+    },
+    "fastapi": {
+      "chars": 13066,
+      "tokens": 3324,
+      "ratio": 3.93,
+      "largeNearCap": false,
+      "smallCount": 2048,
+      "smallLogCut": true,
+      "productionCtx": 8192,
+      "productionCount": 3324,
+      "productionCut": false
+    },
+    "evalai": {
+      "chars": 19869,
+      "tokens": 5208,
+      "ratio": 3.82,
+      "largeNearCap": false,
+      "smallCount": 2048,
+      "smallLogCut": true,
+      "productionCtx": 8192,
+      "productionCount": 5208,
+      "productionCut": false
+    },
+    "gemini-cli": {
+      "chars": 25113,
+      "tokens": 6399,
+      "ratio": 3.92,
+      "largeNearCap": false,
+      "smallCount": 2048,
+      "smallLogCut": true,
+      "productionCtx": 16384,
+      "productionCount": 6399,
+      "productionCut": false
+    }
+  },
+  "cache": {
+    "first": 2036,
+    "second": 2036
+  },
+  "cacheUnderReports": false,
+  "interleave": false,
+  "markers": [
+    {
+      "run": 1,
+      "seen": [],
+      "count": 8192,
+      "logCut": true
+    },
+    {
+      "run": 2,
+      "seen": [],
+      "count": 8192,
+      "logCut": true
+    },
+    {
+      "run": 3,
+      "seen": [],
+      "count": 8192,
+      "logCut": true
+    }
+  ],
+  "logTruncated": true,
+  "date": "2026-11-30"
+}

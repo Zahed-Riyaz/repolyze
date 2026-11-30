@@ -144,6 +144,17 @@ The **component scores are the primary metrics**. Pass/fail is a secondary summa
 4. Write the remaining 25 questions (15 tune, 10 holdout, the holdout checked for correctness only, never run), then the owner reviews all 35.
 5. Run the full `tune` and `holdout` sets and save the baseline. The holdout scores are recorded for the end-of-round comparison, but its answers aren't read.
 
+## Probe results (Ollama 0.17.4, llama3.1:8b, 2026-12-01)
+
+Measured with `npm run eval:answers -- --probe`; the numbers are in `eval/answers/probe.json`.
+
+- **Characters per token: 3.92** (the median; 3.82–3.97 across the five repos' real Ask prompts for "How does this project start?", 8–25k characters). Production estimates 3.5. That overestimates the tokens by about 12%, which is the safe direction: `num_ctx` comes out a little bigger than needed. Signal 3 uses 3.92.
+- **Production settings didn't truncate any of the five prompts.** Each one fit its production `num_ctx` (8,192, or 16,384 for gemini-cli) with room left over.
+- **Cache: no under-count.** An identical prompt sent twice counted 2,036 tokens both times, so `prompt_eval_count` can be trusted, and the runner doesn't interleave requests (`interleave: false`).
+- **The count signal is reliable.** When a prompt is cut, `prompt_eval_count` equals `num_ctx` exactly (2,048 and 8,192 in the probe), and the log has a matching warning every time.
+- **What gets cut** (from the log, the ground truth): `msg="truncating input prompt" limit=8192 prompt=10308 keep=5 new=8192`. Ollama keeps the first 5 tokens and the end of the prompt, and drops what comes right after the start. **The system prompt (the grounding rules) and then the history are lost first,** while the question at the end survives. A truncated answer is therefore ungrounded as well as short of code, which is why truncated runs are kept out of answer comparisons.
+- **Markers: unreliable, as expected.** In all 3 runs the model listed none of the five markers, not even the one at the end, which survived the cut. Only the log and the count were used.
+
 ## Constraints
 
 - **One model in memory at a time.** On this 16 GB Mac, `llama3.1:8b` at a 32k context needs about 9 GB, so two servers each holding a model will slow each other or evict one. Before a run, the runner checks `ollama ps` on the owner's server (port 11434). If a model is loaded, it stops and asks for it to be unloaded or the server stopped, unless `--allow-shared` is given.

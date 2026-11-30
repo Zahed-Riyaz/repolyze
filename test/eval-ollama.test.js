@@ -50,6 +50,27 @@ test("non-chat URLs go to inner unchanged", async () => {
   assert.equal(calls[0].url, "https://example.com/x");
 });
 
+test("the harness keeps the fetch it loaded with, even after loadPanel replaces global.fetch", async () => {
+  const saved = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url) => { seen.push(String(url)); return new Response(JSON.stringify({ done: true, prompt_eval_count: 5 }) + "\n"); };
+  delete require.cache[require.resolve("../eval/answers/ollama")];
+  const fresh = require("../eval/answers/ollama");
+  globalThis.fetch = async () => { throw new Error("replaced by loadPanel"); };
+  try {
+    const calls = [];
+    const f = fresh.wrapOllamaFetch({ target: "http://127.0.0.1:11435", temperature: 0, seed: 1, onCall: (c) => calls.push(c) });
+    await (await f("http://localhost:11434/api/chat", post(chatBody))).text();
+    assert.deepEqual(seen, ["http://127.0.0.1:11435/api/chat"]);
+    assert.equal(calls[0].promptEvalCount, 5);
+    assert.equal(fresh.realFetch, fresh.realFetch); // exported for the runner and probe
+    assert.equal(typeof fresh.realFetch, "function");
+  } finally {
+    globalThis.fetch = saved;
+    delete require.cache[require.resolve("../eval/answers/ollama")];
+  }
+});
+
 test("truncatedInLog finds Ollama's warning", () => {
   assert.equal(truncatedInLog('level=WARN msg="truncating input prompt" limit=8192 prompt=9100'), true);
   assert.equal(truncatedInLog("level=INFO msg=ok"), false);
