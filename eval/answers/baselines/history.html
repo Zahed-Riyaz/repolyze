@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Answer eval — saved baselines</title><style>
+.viz-root { color-scheme: light; --surface-1:#ffffff; --surface-2:#f6f6f6; --text-primary:#191919; --text-secondary:#666666;
+  --grid:#e4e4e4; --track:#efefef; --series-run:#257de0; --series-base:#f47230; --critical:#dc3c3d; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .viz-root { color-scheme: dark; --surface-1:#191919; --surface-2:#222222;
+  --text-primary:#efefef; --text-secondary:#9c9c9c; --grid:#333333; --track:#383838; --series-run:#338ced; --series-base:#e76624; } }
+:root[data-theme="dark"] .viz-root { color-scheme: dark; --surface-1:#191919; --surface-2:#222222; --text-primary:#efefef; --text-secondary:#9c9c9c;
+  --grid:#333333; --track:#383838; --series-run:#338ced; --series-base:#e76624; }
+body { margin:0; }
+.viz-root { background:var(--surface-1); color:var(--text-primary); font:14px/1.45 system-ui, -apple-system, sans-serif; padding:24px 28px 48px; min-height:100vh; box-sizing:border-box; }
+h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:28px 0 8px; }
+.sub { color:var(--text-secondary); margin:0 0 18px; }
+.tiles { display:flex; gap:12px; flex-wrap:wrap; margin:0 0 8px; }
+.tile { background:var(--surface-2); border-radius:8px; padding:10px 14px; min-width:120px; }
+.tile b { display:block; font-size:22px; } .tile span { color:var(--text-secondary); font-size:12px; }
+.legend { display:flex; gap:16px; color:var(--text-secondary); font-size:12px; margin:4px 0 6px; }
+.legend i { display:inline-block; width:12px; height:8px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+svg text { fill:var(--text-primary); font-size:12px; } svg .muted { fill:var(--text-secondary); }
+.track { fill:var(--track); } .bar-run { fill:var(--series-run); } .bar-base { fill:var(--series-base); }
+.gridline { stroke:var(--grid); stroke-width:1; } .line-run { stroke:var(--series-run); stroke-width:2; fill:none; }
+.pt { fill:var(--series-run); stroke:var(--surface-1); stroke-width:2; }
+.hit { fill:transparent; } .hit:hover + .bar-run, .hit:hover + .bar-base { opacity:.8; }
+table { border-collapse:collapse; font-size:12px; margin-top:6px; } th, td { padding:4px 10px; text-align:left; border-bottom:1px solid var(--grid); }
+th { color:var(--text-secondary); font-weight:600; } td.n { text-align:right; font-variant-numeric:tabular-nums; }
+details summary { cursor:pointer; color:var(--text-secondary); margin-top:10px; }
+.regression { color:var(--critical); font-weight:600; } .note { color:var(--text-secondary); }
+ul.list { margin:4px 0; padding-left:18px; } code { font-size:12px; }
+#tip { position:fixed; pointer-events:none; background:var(--surface-2); color:var(--text-primary); border:1px solid var(--grid);
+  border-radius:6px; padding:6px 8px; font-size:12px; display:none; box-shadow:0 2px 8px rgba(0,0,0,.15); }
+</style></head>
+<body><div class="viz-root"><h1>Answer eval — saved baselines</h1><p class="sub">1 baseline(s), oldest first. Each chart counts hits on its own scale (0 to the most questions in any baseline).</p>
+<div class="tiles" style="gap:20px"><svg viewBox="0 0 300 150" width="300" height="150" role="img" aria-label="Pass (unanswerable left out) across baselines"><text x="0" y="14">Pass (unanswerable left out)</text><line class="gridline" x1="34" x2="256" y1="116" y2="116"/><text x="28" y="120" text-anchor="end" class="muted">0</text><line class="gridline" x1="34" x2="256" y1="26" y2="26"/><text x="28" y="30" text-anchor="end" class="muted">30</text><circle class="pt" cx="145" cy="104" r="5" data-tip="base: 4 of 30"/><text x="145" y="132" text-anchor="middle" class="muted">base</text><text x="145" y="94" text-anchor="middle">4/30</text></svg><svg viewBox="0 0 300 150" width="300" height="150" role="img" aria-label="Files across baselines"><text x="0" y="14">Files</text><line class="gridline" x1="34" x2="256" y1="116" y2="116"/><text x="28" y="120" text-anchor="end" class="muted">0</text><line class="gridline" x1="34" x2="256" y1="26" y2="26"/><text x="28" y="30" text-anchor="end" class="muted">43</text><circle class="pt" cx="145" cy="69.95348837209302" r="5" data-tip="base: 22 of 43"/><text x="145" y="132" text-anchor="middle" class="muted">base</text><text x="145" y="59.95348837209302" text-anchor="middle">22/43</text></svg><svg viewBox="0 0 300 150" width="300" height="150" role="img" aria-label="Functions across baselines"><text x="0" y="14">Functions</text><line class="gridline" x1="34" x2="256" y1="116" y2="116"/><text x="28" y="120" text-anchor="end" class="muted">0</text><line class="gridline" x1="34" x2="256" y1="26" y2="26"/><text x="28" y="30" text-anchor="end" class="muted">65</text><circle class="pt" cx="145" cy="99.38461538461539" r="5" data-tip="base: 12 of 65"/><text x="145" y="132" text-anchor="middle" class="muted">base</text><text x="145" y="89.38461538461539" text-anchor="middle">12/65</text></svg><svg viewBox="0 0 300 150" width="300" height="150" role="img" aria-label="Must-mention across baselines"><text x="0" y="14">Must-mention</text><line class="gridline" x1="34" x2="256" y1="116" y2="116"/><text x="28" y="120" text-anchor="end" class="muted">0</text><line class="gridline" x1="34" x2="256" y1="26" y2="26"/><text x="28" y="30" text-anchor="end" class="muted">51</text><circle class="pt" cx="145" cy="91.29411764705883" r="5" data-tip="base: 14 of 51"/><text x="145" y="132" text-anchor="middle" class="muted">base</text><text x="145" y="81.29411764705883" text-anchor="middle">14/51</text></svg></div>
+<details open><summary>Table view</summary><table><tr><th>Baseline</th><th>Saved</th><th>Model</th><th>Pass (unanswerable left out)</th><th>Files</th><th>Functions</th><th>Must-mention</th></tr><tr><td>base</td><td>2026-11-30</td><td>llama3.1:8b · T 0</td><td class="n">4/30</td><td class="n">22/43</td><td class="n">12/65</td><td class="n">14/51</td></tr></table></details></div><div id="tip"></div><script>
+(() => { const tip = document.getElementById("tip");
+  document.addEventListener("mousemove", (e) => { const t = e.target.closest && e.target.closest("[data-tip]");
+    if (!t) { tip.style.display = "none"; return; }
+    tip.textContent = t.getAttribute("data-tip"); tip.style.display = "block";
+    tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px"; }); })();
+</script></body></html>

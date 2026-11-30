@@ -1,6 +1,6 @@
 # Answer eval — design
 
-_2026-11-30 · status: approved (all 35 questions before the first baseline)_
+_2026-11-30 · status: built (baseline `base` saved 2026-12-01; see CLAUDE.md §8 "The answer eval")_
 
 ## Why
 
