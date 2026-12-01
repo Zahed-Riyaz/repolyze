@@ -154,6 +154,6 @@ test("the page card waits to be asked when signed out, and reads verdict → whe
 test("the background worker loads the shared scripts in an order that works", () => {
   const bg = fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8");
   const order = bg.match(/importScripts\(([^)]*)\)/)[1].split(",").map(s => s.trim().replace(/"/g, ""));
-  assert.deepEqual(order, ["shared/github.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/guide.js", "shared/stack.js"]);
+  assert.deepEqual(order, ["shared/github.js", "shared/outline.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/guide.js", "shared/stack.js"]);
   for (const f of order) assert.ok(fs.existsSync(path.join(__dirname, "..", "extension", f)), f);
 });

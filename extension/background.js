@@ -7,7 +7,7 @@
 
 let currentRepo = null; // the shared scripts default to it; the worker always passes a repo
 
-importScripts("shared/github.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/guide.js", "shared/stack.js");
+importScripts("shared/github.js", "shared/outline.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/guide.js", "shared/stack.js");
 
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
