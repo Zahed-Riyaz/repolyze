@@ -351,6 +351,21 @@ test("Explain this map's context finds a large file's exported function far belo
   assert.ok(context.length <= 9000, `within budget (${context.length})`);
   assert.ok(sources.every(s => s.via === "map"));
 });
+test("Explain this map's context puts a large file's outline before its lines", async () => {
+  const filler = Array.from({ length: 600 }, (_, i) => `// filler line ${i} with some words to take space`).join("\n");
+  const raw = { "package.json": '{"main":"src/index.ts"}',
+    "src/index.ts": 'import { deepThing } from "./big";\ndeepThing();',
+    "src/big.ts": `${filler}\nexport function deepThing() {\n  return "DEEP_BODY";\n}\n${filler}` };
+  const { panel } = mapPanel(raw);
+  const repo = panel.run("currentRepo");
+  const graph = await panel.fn.loadRepoMap(repo, {});
+  const tree = await panel.fn.getRepoTree(repo);
+  const { context } = plain(await panel.fn.mapFocusContext(graph, tree, 9000, { repo }));
+  const o = context.indexOf("=== src/big.ts (outline) ===");
+  assert.ok(o >= 0 && o < context.indexOf("=== src/big.ts (lines"), context.slice(0, 400));
+  assert.match(context, /function deepThing\(\)/);
+  assert.ok(context.length <= 9000);
+});
 test("Explain this map's context stops adding files when the budget runs out", async () => {
   const { panel } = mapPanel(SMALL_REPO);
   const repo = panel.run("currentRepo");

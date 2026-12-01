@@ -41,18 +41,114 @@ test("parsePickedPaths tolerates fences and chatter, drops unknown paths, caps a
 });
 
 test("extractSnippets keeps small files whole", () => {
-  assert.deepEqual(plain(pure.extractSnippets("a\nb\nc", ["x"], 1000)), [{ start: 1, end: 3 }]);
+  assert.deepEqual(plain(pure.extractSnippets("a\nb\nc", ["x"], 1000, [], "a.py")), { ranges: [{ start: 1, end: 3 }], outline: null, outlineTrimmed: false });
 });
 
 test("extractSnippets keeps the head plus the matching definition, within budget", () => {
   const lines = Array.from({ length: 400 }, (_, i) => `line ${i + 1} filler text here`);
   lines[250] = "export function refreshToken(session) {";
   lines[252] = "  return session.refresh();";
-  const ranges = plain(pure.extractSnippets(lines.join("\n"), pure.queryTerms("refresh token"), 3000));
+  const ranges = plain(pure.extractSnippets(lines.join("\n"), pure.queryTerms("refresh token"), 3000).ranges);
   assert.equal(ranges[0].start, 1);
   assert.ok(ranges.some(r => r.start <= 251 && r.end >= 253), JSON.stringify(ranges));
   const chars = ranges.reduce((n, r) => n + lines.slice(r.start - 1, r.end).join("\n").length, 0);
   assert.ok(chars <= 3000, `over budget: ${chars}`);
+});
+
+// ── Outline chunking: large Python/JS/TS files ───────────────────────────────
+// What a result costs: the outline plus each sent line with its "NNN| " prefix
+const cost = (text, r) => { const lines = text.split("\n"); return (r.outline || "").length + r.ranges.reduce((n, x) => n + lines.slice(x.start - 1, x.end).reduce((m, l) => m + l.length + 6, 0), 0); };
+const covers = (r, a, b = a) => r.ranges.some(x => x.start <= a && x.end >= b);
+const fill = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+
+test("an unknown language gets today's ranges and no outline", () => {
+  const lines = fill(400, i => `line ${i + 1} filler text here`);
+  lines[250] = "func refreshToken(session) {";
+  const text = lines.join("\n"), terms = pure.queryTerms("refresh token");
+  assert.deepEqual(plain(pure.extractSnippets(text, terms, 3000, [], "auth/x.go")),
+    { ranges: plain(pure.lineWindowSnippets(text, terms, 3000, [])), outline: null, outlineTrimmed: false });
+});
+
+test("a JS file with no functions or classes behaves as today", () => {
+  const text = fill(400, i => `const value${i} = compute(${i}, "refresh");`).join("\n");
+  const r = plain(pure.extractSnippets(text, ["refresh"], 3000, [], "src/values.js"));
+  assert.deepEqual(r, { ranges: plain(pure.lineWindowSnippets(text, ["refresh"], 3000, [])), outline: null, outlineTrimmed: false });
+});
+
+test("a named function is sent whole, after the outline", () => {
+  const text = [
+    'import { a } from "a";',
+    ...fill(298, i => `const filler${i} = "${"x".repeat(30)}";`),
+    "export function refreshToken(session) {", ...fill(59, i => `  session.step${i}();`), "}",
+    ...fill(60, k => `function helper${k}() {\n  return ${k};\n}`),
+  ].join("\n");
+  const r = plain(pure.extractSnippets(text, ["refresh", "token"], 6000, ["refreshtoken"], "src/auth.js"));
+  assert.match(r.outline, /L 300-360  function refreshToken\(session\)/);
+  assert.ok(covers(r, 300, 360), JSON.stringify(r.ranges));
+  assert.deepEqual(r.ranges[0], { start: 1, end: 1 }, "the head: its imports");
+  assert.ok(cost(text, r) <= 6000, `over budget: ${cost(text, r)}`);
+});
+
+test("a class the question names sends its header, constructor and method signatures, not their bodies", () => {
+  const text = [
+    ...fill(99, i => `const filler${i} = ${i};`),
+    "class Store {", "  constructor() {", "    this.items = [];", "    this.size = 0;", "  }",
+    "  get(key) {", ...fill(43, i => `    this.items.push(${i}); // look it up`), "  }",
+    "  put(key, value) {", ...fill(48, i => `    this.items.push(${i}); // keep it`), "  }",
+    "}",
+    ...fill(200, i => `const after${i} = ${i};`),
+  ].join("\n");
+  const r = plain(pure.extractSnippets(text, ["store"], 4000, ["store"], "src/store.js"));
+  assert.ok(covers(r, 100, 105), `header + constructor + get's signature: ${JSON.stringify(r.ranges)}`);
+  assert.ok(covers(r, 150), "put's signature");
+  assert.ok(!covers(r, 120) && !covers(r, 170), "no method bodies");
+  assert.ok(cost(text, r) <= 4000);
+});
+
+test("an oversized named function sends its signature plus windows inside it", () => {
+  const text = [
+    ...fill(49, i => `const filler${i} = ${i};`),
+    "function bigOne() {", ...fill(399, i => `  step${i}(); // filler text to take up room`), "}",
+  ].join("\n");
+  const r = plain(pure.extractSnippets(text, ["step3"], 3000, ["bigone"], "src/big.js"));
+  assert.ok(covers(r, 50), "the signature");
+  assert.ok(r.ranges.some(x => x.start > 51 && x.end < 450), `a window inside: ${JSON.stringify(r.ranges)}`);
+  assert.ok(cost(text, r) <= 3000, `over budget: ${cost(text, r)}`);
+});
+
+test("a vague question gets the most-called functions, not the uncalled ones", () => {
+  const body = (call) => fill(20, i => `  ${call && i === 0 ? "hub();" : `work(${i});`}`);
+  const text = [
+    ...fill(150, i => `const filler${i} = "${"x".repeat(40)}";`),
+    "function hub() {", ...body(false), "}",
+    "function first() {", ...body(true), "}",
+    "function second() {", ...body(true), "}",
+    "function lonely() {", ...body(false), "}",
+  ].join("\n");
+  const lines = text.split("\n");
+  const at = (name) => lines.findIndex(l => l.startsWith(`function ${name}(`)) + 1;
+  const r = plain(pure.extractSnippets(text, [], 4000, [], "src/app.js"));
+  assert.ok(covers(r, at("hub"), at("hub") + 21), JSON.stringify(r.ranges));
+  assert.ok(!covers(r, at("lonely") + 5), "an uncalled function isn't sent");
+  assert.ok(cost(text, r) <= 4000);
+});
+
+test("the head keeps the header comment and imports; with neither, the first 25 lines", () => {
+  const code = fill(300, i => `function f${i}() { return ${i}; }`);
+  const withHead = ["// Auth helpers.", "// Tokens and sessions.", 'import a from "a";', 'import b from "b";', "", ...code].join("\n");
+  assert.deepEqual(plain(pure.extractSnippets(withHead, ["zzz"], 3000, [], "src/a.js").ranges[0]), { start: 1, end: 4 });
+  const bare = [...fill(40, i => `let v${i} = ${i};`), ...code].join("\n");
+  assert.deepEqual(plain(pure.extractSnippets(bare, ["zzz"], 3000, [], "src/b.js").ranges[0]), { start: 1, end: 25 });
+});
+
+test("chat context: a large file's outline comes first, as its own part", async () => {
+  const big = ['import { x } from "./x";', ...fill(400, i => `export function launch${i}(a) {\n  return runLaunchSequence(a, ${i});\n}`)].join("\n");
+  const { panel } = repoPanel({ raw: { ...RAW, "src/launch/sequence.ts": big }, ai: async () => sseReply('["src/launch/sequence.ts"]') });
+  const { context, outlines } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "how does launch7 work", null);
+  const o = context.indexOf("=== src/launch/sequence.ts (outline) ===");
+  assert.ok(o >= 0, "outline part present");
+  assert.ok(o < context.indexOf("=== src/launch/sequence.ts (lines"), "before the file's lines");
+  assert.deepEqual(plain(outlines).map(x => x.path), ["src/launch/sequence.ts"]);
 });
 
 test("formatSnippet numbers lines from the range start", () => {

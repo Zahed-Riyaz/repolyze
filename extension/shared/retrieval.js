@@ -479,43 +479,83 @@ function parsePickedPaths(reply, validPaths) {
   }
 }
 
+// What to send of one file, within maxChars:
+//   extractSnippets(text, terms, maxChars, strong = [], path = "") → { ranges, outline, outlineTrimmed }
+// Small files are sent whole. A large Python/JS/TS file is cut along its code
+// (outline.js): an outline of every class and function goes first, then its
+// head (header comment and imports), then whole functions ranked by the
+// question — a `strong` name (a function the question or issue names) first.
+// Any other file — or one that can't be parsed — gets line windows
+// (lineWindowSnippets), exactly as before the outline existed.
+function extractSnippets(text, terms, maxChars, strong = [], path = "") {
+  const lines = text.split("\n");
+  const plainRanges = (ranges) => ({ ranges, outline: null, outlineTrimmed: false });
+  if (text.length <= maxChars) return plainRanges([{ start: 1, end: lines.length }]);
+  const o = outline(text, path);
+  if (!o || !o.entries.length) return plainRanges(lineWindowSnippets(text, terms, maxChars, strong));
+  return outlineSnippets(lines, o, terms, maxChars, strong);
+}
+
+const SNIPPET_DEF = /\b(function|class|def|fn|func|interface|type|struct|enum|impl|trait|module|export|const|let|var|public|private|protected)\b/;
+const SNIPPET_W = 40, SNIPPET_STEP = 20;
+const snippetChars = (lines, r) => lines.slice(r.start - 1, r.end).reduce((n, l) => n + l.length + 6, 0);
+
+// How much each line matters: question words (definitions weigh extra), and a
+// `strong` term far more
+function snippetLineScores(lines, terms, strong) {
+  return lines.map(line => {
+    const l = line.toLowerCase();
+    const hits = terms.reduce((n, t) => n + (l.includes(t) ? 1 : 0), 0);
+    const strongHits = strong.reduce((n, t) => n + (l.includes(t) ? 1 : 0), 0);
+    const isDef = SNIPPET_DEF.test(line);
+    return (hits ? hits + (isDef ? 2 : 0) : 0) + strongHits * (isDef ? 40 : 6);
+  });
+}
+
+// 40-line windows every 20 lines within lines from..to (1-based), best first
+function snippetWindows(lineScore, from, to) {
+  const windows = [];
+  for (let s = from - 1; s < to; s += SNIPPET_STEP) {
+    const e = Math.min(to, s + SNIPPET_W);
+    let score = 0;
+    for (let i = s; i < e; i++) score += lineScore[i];
+    if (score > 0) windows.push({ start: s + 1, end: e, score });
+    if (e === to) break;
+  }
+  return windows.sort((a, b) => b.score - a.score);
+}
+
+// Merge neighbours so the model sees continuous code
+function mergeSnippetRanges(picked) {
+  picked.sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const r of picked) {
+    const last = merged[merged.length - 1];
+    if (last && r.start <= last.end + 3) last.end = Math.max(last.end, r.end);
+    else merged.push({ start: r.start, end: r.end });
+  }
+  return merged;
+}
+
 // Line ranges of `text` most relevant to `terms`, within maxChars. Small files
 // are kept whole; big ones keep their head (imports, overview) plus the
 // best-matching windows. Definitions that mention a term weigh extra, and a
 // `strong` term (a function the question or issue names) outweighs any number
 // of ordinary matches, so its definition is always kept.
-function extractSnippets(text, terms, maxChars, strong = []) {
+function lineWindowSnippets(text, terms, maxChars, strong = []) {
   const lines = text.split("\n");
   if (text.length <= maxChars) return [{ start: 1, end: lines.length }];
+  const lineScore = snippetLineScores(lines, terms, strong);
+  const windows = snippetWindows(lineScore, 1, lines.length);
 
-  const DEF = /\b(function|class|def|fn|func|interface|type|struct|enum|impl|trait|module|export|const|let|var|public|private|protected)\b/;
-  const lineScore = lines.map(line => {
-    const l = line.toLowerCase();
-    const hits = terms.reduce((n, t) => n + (l.includes(t) ? 1 : 0), 0);
-    const strongHits = strong.reduce((n, t) => n + (l.includes(t) ? 1 : 0), 0);
-    const isDef = DEF.test(line);
-    return (hits ? hits + (isDef ? 2 : 0) : 0) + strongHits * (isDef ? 40 : 6);
-  });
-
-  const W = 40, STEP = 20;
-  const windows = [];
-  for (let s = 0; s < lines.length; s += STEP) {
-    const e = Math.min(lines.length, s + W);
-    let score = 0;
-    for (let i = s; i < e; i++) score += lineScore[i];
-    if (score > 0) windows.push({ start: s + 1, end: e, score });
-    if (e === lines.length) break;
-  }
-  windows.sort((a, b) => b.score - a.score);
-
-  const charsOf = (r) => lines.slice(r.start - 1, r.end).reduce((n, l) => n + l.length + 6, 0);
+  const charsOf = (r) => snippetChars(lines, r);
   const picked = [{ start: 1, end: Math.min(lines.length, 25) }];
   let used = charsOf(picked[0]);
   // A function the question names: its definition goes in right after the head,
   // however many other lines happen to match (its first 30 lines, a few before)
   for (let i = 0; i < lines.length && strong.length; i++) {
     const l = lines[i].toLowerCase(); // strong terms are lowercase; keywords already are
-    if (!DEF.test(lines[i]) || !strong.some(t => l.includes(t) && definesIdentifier(l, t))) continue;
+    if (!SNIPPET_DEF.test(lines[i]) || !strong.some(t => l.includes(t) && definesIdentifier(l, t))) continue;
     const w = { start: Math.max(1, i + 1 - 3), end: Math.min(lines.length, i + 30) };
     if (picked.some(p => w.start <= p.end && w.end >= p.start)) continue;
     const cost = charsOf(w);
@@ -530,15 +570,103 @@ function extractSnippets(text, terms, maxChars, strong = []) {
     picked.push(w);
     used += cost;
   }
-  // Merge neighbours so the model sees continuous code
-  picked.sort((a, b) => a.start - b.start);
-  const merged = [];
-  for (const r of picked) {
-    const last = merged[merged.length - 1];
-    if (last && r.start <= last.end + 3) last.end = Math.max(last.end, r.end);
-    else merged.push({ start: r.start, end: r.end });
+  return mergeSnippetRanges(picked);
+}
+
+// A large file with an outline: the outline (≤ 40% of maxChars), the head, then
+// entries best first. Scores: a strong name 1000, each question word in the
+// name 6, in the doc line 3, in the body 1 (≤ 4 words); when no entry has a
+// word in its name or doc (a vague question), +1 per call between it and the
+// file's other functions, ≤ 3. A class the question points at sends its header,
+// constructor and method signatures; a function too big for what's left sends
+// its signature plus windows inside it; budget left over goes to windows of
+// the code outside every entry.
+function outlineSnippets(lines, o, terms, maxChars, strong) {
+  const { text: outlineText, trimmed } = formatOutline(o.entries, Math.floor(maxChars * 0.4));
+  let used = outlineText.length;
+  const picked = [];
+  // The parts of r no picked range covers yet
+  const uncovered = (r) => {
+    const out = [];
+    let s = r.start;
+    for (const p of [...picked].sort((a, b) => a.start - b.start)) {
+      if (p.end < s || p.start > r.end) continue;
+      if (p.start > s) out.push({ start: s, end: p.start - 1 });
+      s = Math.max(s, p.end + 1);
+    }
+    if (s <= r.end) out.push({ start: s, end: r.end });
+    return out;
+  };
+  const take = (r) => {
+    if (r.end < r.start) return false;
+    const parts = uncovered(r);
+    const cost = parts.reduce((n, p) => n + snippetChars(lines, p), 0);
+    if (used + cost > maxChars) return false;
+    picked.push(...parts);
+    used += cost;
+    return true;
+  };
+  const takeWindows = (lineScore, from, to) => {
+    for (const w of snippetWindows(lineScore, from, to)) take(w);
+  };
+
+  take({ start: 1, end: o.headEnd ? Math.min(o.headEnd, 40) : Math.min(lines.length, 25) });
+
+  const low = (s) => String(s || "").toLowerCase();
+  const strongSet = new Set(strong);
+  const bodies = new Map(o.entries.map(e => [e, low(lines.slice(e.line - 1, e.end).join("\n"))]));
+  const nameHits = (e) => terms.filter(t => low(e.name).includes(t)).length;
+  const docHits = (e) => terms.filter(t => low(e.doc).includes(t)).length;
+  const pointed = (e) => (strongSet.has(low(e.name).replace(/^#/, "")) ? 1000 : 0) + 6 * nameHits(e) + 3 * docHits(e);
+  const vague = !o.entries.some(e => nameHits(e) || docHits(e));
+  const callable = o.entries.filter(e => OUTLINE_CALLABLE.has(e.kind));
+  const calls = new Map();
+  if (vague) {
+    for (const e of callable) calls.set(e, new Set([...bodies.get(e).matchAll(/([a-z_$#][\w$]*)\s*\(/g)].map(m => m[1])));
   }
-  return merged;
+  const centrality = (e) => {
+    if (!vague || !OUTLINE_CALLABLE.has(e.kind)) return 0;
+    const name = low(e.name);
+    const callers = callable.filter(f => f !== e && calls.get(f).has(name)).length;
+    const callees = callable.filter(g => g !== e && calls.get(e).has(low(g.name))).length;
+    return Math.min(3, callers + callees);
+  };
+  const score = (e) => {
+    if (e.kind === "module") return 0;
+    if (e.kind === "class" || e.kind === "interface") return pointed(e);
+    return pointed(e) + Math.min(4, terms.filter(t => bodies.get(e).includes(t)).length) + centrality(e);
+  };
+
+  const ranked = o.entries.map(e => ({ e, s: score(e) })).filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.e.start - b.e.start);
+  let lineScore = null;
+  for (const { e, s } of ranked) {
+    if (e.kind === "class" || e.kind === "interface") {
+      const members = o.entries.filter(m => m.parent === e.name && m.start > e.line && m.end <= e.end);
+      if (!members.length) { if (!take({ start: e.start, end: e.end })) take({ start: e.start, end: e.line }); continue; }
+      take({ start: e.start, end: members[0].start - 1 });
+      for (const m of members.filter(m => m.kind === "constructor")) take({ start: m.start, end: m.end });
+      for (const m of members) take({ start: m.line, end: m.line });
+      continue;
+    }
+    if (take({ start: e.start, end: e.end }) || s < 6) continue;
+    // Too big for what's left, and the question points at it: its signature, then the best windows inside it
+    take({ start: e.start, end: e.line });
+    lineScore ||= snippetLineScores(lines, terms, strong);
+    takeWindows(lineScore, e.line + 1, e.end);
+  }
+  // Budget left: windows of the code outside every entry
+  const inside = new Array(lines.length + 2).fill(false);
+  for (const e of o.entries) for (let i = e.start; i <= e.end; i++) inside[i] = true;
+  lineScore ||= snippetLineScores(lines, terms, strong);
+  for (let i = 1; i <= lines.length; i++) {
+    if (inside[i]) continue;
+    let j = i;
+    while (j + 1 <= lines.length && !inside[j + 1]) j++;
+    takeWindows(lineScore, i, j);
+    i = j;
+  }
+  return { ranges: mergeSnippetRanges(picked), outline: outlineText, outlineTrimmed: trimmed };
 }
 
 function formatSnippet(path, lines, range) {
@@ -908,10 +1036,16 @@ async function buildChatContext(repo, question, previousQuestion, onStatus = () 
   const totalWeight = readFiles.reduce((n, f) => n + weight(f.path), 0);
   const sources = [];
   const codeParts = [];
+  const outlines = []; // large files sent as an outline plus whole functions: { path, trimmed }
   for (const { path, text } of readFiles) {
     const lines = text.split("\n");
     const share = Math.floor(codeBudget * weight(path) / totalWeight);
-    for (const range of extractSnippets(text, [...terms, ...(extraTerms.get(path) || [])], share, idTerms)) {
+    const cut = extractSnippets(text, [...terms, ...(extraTerms.get(path) || [])], share, idTerms, path);
+    if (cut.outline) {
+      codeParts.push({ label: `${path} (outline)`, text: cut.outline, priority: 0 });
+      outlines.push({ path, trimmed: cut.outlineTrimmed });
+    }
+    for (const range of cut.ranges) {
       codeParts.push({ label: `${path} (lines ${range.start}-${range.end})`, text: formatSnippet(path, lines, range).replace(/^=== .* ===\n/, ""), priority: 0 });
       sources.push({ path, start: range.start, end: range.end, via: via.get(path) });
     }
@@ -921,7 +1055,7 @@ async function buildChatContext(repo, question, previousQuestion, onStatus = () 
   //    sections that match this question
   onStatus("Thinking…");
   const context = packContext(docs ? [...codeParts, ...contextPartsForQuestion(baseParts, terms)] : codeParts, budget);
-  return { context, sources, ref };
+  return { context, sources, ref, outlines };
 }
 
 // ── Checking citations ───────────────────────────────────────────────────────

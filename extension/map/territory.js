@@ -1007,7 +1007,14 @@ async function mapFocusContext(graph, tree, budget, { repo = currentRepo, files 
     const strong = [...(wanted.get(paths[i]) || [])].filter(n => n.length >= 3);
     const terms = [...new Set([...strong, ...mapExportedNames(text).map(n => n.toLowerCase())])];
     const lines = text.split("\n");
-    for (const range of extractSnippets(text, terms, share, strong)) {
+    const cut = extractSnippets(text, terms, share, strong, paths[i]);
+    if (cut.outline) {
+      const part = `=== ${paths[i]} (outline) ===\n${cut.outline}`;
+      if (part.length > left) { left = 0; break; }
+      parts.push(part);
+      left -= part.length + 2;
+    }
+    for (const range of cut.ranges) {
       const part = formatSnippet(paths[i], lines, range);
       if (part.length > left) { left = 0; break; }
       parts.push(part);
