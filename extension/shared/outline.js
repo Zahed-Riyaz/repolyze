@@ -16,6 +16,7 @@ const OUTLINE_ENUM_BASES = new Set(["Enum", "IntEnum", "StrEnum", "Flag", "IntFl
 function outline(text, path = "") {
   const src = String(text ?? "");
   if (/\.py$/i.test(path)) return outlinePython(src);
+  if (OUTLINE_JS_EXT.test(path)) return outlineJs(src);
   return null;
 }
 
@@ -121,6 +122,202 @@ function pythonHeadEnd(lines, cont) {
     if (i === 0 && t.startsWith("#!")) { last = 1; continue; }
     if (t.startsWith("#")) { seen = true; last = i + 1; continue; }
     if (/^[rRuU]?("""|'''|"|')/.test(t) || /^(import|from)\s/.test(t)) {
+      seen = true; last = statementEnd(i); i = last - 1; continue;
+    }
+    break;
+  }
+  return seen ? last : 0;
+}
+
+// ── JS / TS ──────────────────────────────────────────────────────────────────
+// One pass over the text gives each line's "code view": strings, template text,
+// comments and regex literals blanked to spaces, so braces in them don't count.
+// Quoted strings end at their quote or the end of the line (a stray apostrophe
+// in JSX text can't swallow the file). null when the text never closes a
+// template literal or block comment.
+const OUTLINE_REGEX_AFTER = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "=>"]);
+const OUTLINE_REGEX_KEYWORDS = new Set(["return", "typeof", "case", "do", "else", "in", "of", "yield", "await", "delete", "void", "instanceof", "new"]);
+
+function jsCodeView(src) {
+  const out = [];
+  const frames = []; // template literal nesting: { braces } per open `${`
+  let mode = "code", prevSig = "", prevWord = "";
+  let i = 0;
+  const n = src.length;
+  while (i < n) {
+    const c = src[i];
+    if (mode === "line") { if (c === "\n") { mode = "code"; out.push(c); } else out.push(" "); i++; continue; }
+    if (mode === "block") {
+      if (c === "*" && src[i + 1] === "/") { out.push("  "); i += 2; mode = "code"; continue; }
+      out.push(c === "\n" ? c : " "); i++; continue;
+    }
+    if (mode === "tpl") {
+      if (c === "\\") { out.push(src[i + 1] === "\n" ? " \n" : "  "); i += 2; continue; }
+      if (c === "`") { out.push(" "); i++; mode = "code"; prevSig = "`"; prevWord = ""; continue; }
+      if (c === "$" && src[i + 1] === "{") { out.push("  "); i += 2; frames.push({ braces: 0 }); mode = "code"; prevSig = "{"; continue; }
+      out.push(c === "\n" ? c : " "); i++; continue;
+    }
+    // code
+    if (c === "/" && src[i + 1] === "/") { mode = "line"; out.push("  "); i += 2; continue; }
+    if (c === "/" && src[i + 1] === "*") { mode = "block"; out.push("  "); i += 2; continue; }
+    if (c === '"' || c === "'") {
+      out.push(" "); i++;
+      while (i < n && src[i] !== c && src[i] !== "\n") { if (src[i] === "\\" && src[i + 1] !== "\n") { out.push(" "); i++; } out.push(" "); i++; }
+      if (src[i] === c) { out.push(" "); i++; }
+      prevSig = c; prevWord = ""; continue;
+    }
+    if (c === "`") { out.push(" "); i++; mode = "tpl"; continue; }
+    if (c === "/" && (!prevSig || OUTLINE_REGEX_AFTER.has(prevSig) || OUTLINE_REGEX_KEYWORDS.has(prevWord))) {
+      // A regex literal: to its closing / (not inside [...]) or the end of the line
+      out.push(" "); i++;
+      let cls = false;
+      while (i < n && src[i] !== "\n") {
+        const r = src[i];
+        if (r === "\\") { out.push("  "); i += 2; continue; }
+        if (r === "[") cls = true; else if (r === "]") cls = false;
+        else if (r === "/" && !cls) { out.push(" "); i++; break; }
+        out.push(" "); i++;
+      }
+      while (i < n && /[a-z]/i.test(src[i])) { out.push(" "); i++; }
+      prevSig = "/re"; prevWord = ""; continue;
+    }
+    if (frames.length) {
+      const f = frames[frames.length - 1];
+      if (c === "{") f.braces++;
+      else if (c === "}") {
+        if (f.braces === 0) { frames.pop(); out.push(" "); i++; mode = "tpl"; continue; }
+        f.braces--;
+      }
+    }
+    out.push(c);
+    if (/[A-Za-z0-9_$]/.test(c)) { prevWord = (/[A-Za-z0-9_$]/.test(prevSig) ? prevWord : "") + c; prevSig = c; }
+    else if (!/\s/.test(c)) { prevSig = c === ">" && prevSig === "=" && src[i - 1] === "=" ? "=>" : c; prevWord = ""; }
+    i++;
+  }
+  if (mode === "tpl" || mode === "block" || frames.length) return null;
+  return out.join("").split("\n");
+}
+
+const JS_NAME = "#?[A-Za-z_$][\\w$]*";
+const JS_TOP = [
+  ["function", new RegExp(`^\\s*(?:export\\s+)?(?:default\\s+)?(?:declare\\s+)?(?:async\\s+)?function\\s*\\*?\\s*(${JS_NAME})`)],
+  ["class", new RegExp(`^\\s*(?:export\\s+)?(?:default\\s+)?(?:declare\\s+)?(?:abstract\\s+)?class\\s+(${JS_NAME})`)],
+  ["interface", new RegExp(`^\\s*(?:export\\s+)?(?:declare\\s+)?interface\\s+(${JS_NAME})`)],
+  ["enum", new RegExp(`^\\s*(?:export\\s+)?(?:declare\\s+)?(?:const\\s+)?enum\\s+(${JS_NAME})`)],
+  ["type", new RegExp(`^\\s*(?:export\\s+)?(?:declare\\s+)?type\\s+(${JS_NAME})\\s*(?:<[^=]*>)?\\s*=`)],
+  ["module", new RegExp(`^\\s*(?:export\\s+)?(?:declare\\s+)?(?:namespace|module)\\s+([A-Za-z_$][\\w$.]*)\\s*\\{`)],
+  ["function", new RegExp(`^\\s*(?:export\\s+)?(?:const|let|var)\\s+(${JS_NAME})\\s*(?::[^=]+)?=\\s*(?:async\\s*)?(?:function\\b|(?:<[^>]*>\\s*)?\\([^)]*\\)\\s*(?::[^=]+)?=>|[A-Za-z_$][\\w$]*\\s*=>|\\(\\s*$)`)],
+];
+const JS_MODS = "(?:(?:public|private|protected|static|async|readonly|override|abstract|declare|get|set)\\s+)*";
+const JS_METHOD = new RegExp(`^\\s*${JS_MODS}\\*?\\s*(${JS_NAME})\\s*(?:<[^>]*>)?\\s*\\(`);
+const JS_ARROW_PROP = new RegExp(`^\\s*${JS_MODS}(${JS_NAME})\\s*(?::[^=]+)?=\\s*(?:async\\s*)?(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*(?::[^=]+)?=>`);
+const JS_NOT_METHODS = new Set(["if", "for", "while", "switch", "catch", "return", "with", "function", "super", "new", "typeof", "await"]);
+
+function outlineJs(src) {
+  const lines = src.split("\n");
+  const code = jsCodeView(src);
+  if (!code) return null;
+  // Brace and paren depth at the start of each line. Parens are counted per
+  // brace level: closing a } drops any ( left open inside it (JSX text like
+  // "Don't" can hide a closing paren in what looks like a string).
+  const depth = [], paren = [];
+  const saved = [];
+  let d = 0, p = 0;
+  for (const l of code) {
+    depth.push(d); paren.push(p);
+    for (const c of l) {
+      if (c === "{") { d++; saved.push(p); p = 0; }
+      else if (c === "}") { d--; p = saved.pop() ?? 0; }
+      else if (c === "(" || c === "[") p++;
+      else if (c === ")" || c === "]") p = Math.max(0, p - 1);
+      if (d < 0) return null;
+    }
+  }
+  if (d !== 0) return null;
+
+  // Where the declaration on line i ends: when its braces close, or, with no
+  // braces, at its `;` or — for what may have no body (types, arrow
+  // expressions, methods) — the end of a line the next line doesn't carry on
+  const endOf = (i, needsBody) => {
+    const base = depth[i];
+    let dd = base, pp = 0, opened = false;
+    for (let k = i; k < code.length; k++) {
+      for (const c of code[k]) {
+        if (c === "(" || c === "[") pp++;
+        else if (c === ")" || c === "]") pp--;
+        else if (c === "{") { dd++; if (pp <= 0) opened = true; }
+        else if (c === "}") { dd--; if (opened && dd === base) return k; }
+        else if (c === ";" && !opened && dd === base && pp <= 0) return k;
+      }
+      const t = code[k].trim();
+      if (needsBody || opened || dd !== base || pp > 0 || !t) continue;
+      const next = code.slice(k + 1).find(x => x.trim());
+      const carriesOn = /(?:[=|&,(<:?+\-*/.]|=>)$/.test(t) || (next !== undefined && /^\s*[|&.?:=+\-*/,{]/.test(next));
+      if (!carriesOn) return k;
+    }
+    return code.length - 1;
+  };
+
+  const entries = [];
+  const containers = []; // { name, kind, body, end }
+  for (let i = 0; i < code.length; i++) {
+    while (containers.length && containers[containers.length - 1].end < i) containers.pop();
+    const top = containers[containers.length - 1];
+    if (paren[i] > 0 || !code[i].trim()) continue;
+    let kind = null, name = null, parent = null;
+    if (top && top.kind === "class" && depth[i] === top.body) {
+      const m = code[i].match(JS_ARROW_PROP) || code[i].match(JS_METHOD);
+      if (m && !JS_NOT_METHODS.has(m[1])) { name = m[1]; kind = name === "constructor" ? "constructor" : "method"; parent = top.name; }
+    } else if (depth[i] === (top ? top.body : 0) && (!top || top.kind === "module")) {
+      for (const [k, re] of JS_TOP) {
+        const m = code[i].match(re);
+        if (!m) continue;
+        if (k === "function" && /\(\s*$/.test(code[i]) && !/=>/.test(code.slice(i, i + 12).join(" ").split(/[{;]/)[0])) break;
+        kind = k; name = m[1]; parent = top ? top.name : null; break;
+      }
+    }
+    if (!kind) continue;
+    const end = endOf(i, ["class", "interface", "enum", "module"].includes(kind) || (kind === "function" && /\bfunction\b/.test(code[i])));
+    if (end < i) return null;
+    if (kind === "class" || kind === "module") {
+      containers.push({ name, kind, body: depth[i] + 1, end });
+    }
+    // Decorators directly above
+    let start = i;
+    for (let j = i - 1; j >= 0; j--) {
+      if (/^\s*@/.test(code[j]) && paren[j] === 0) start = j;
+      else if (paren[j] > 0 && code[j].trim()) continue;
+      else break;
+    }
+    entries.push({ name, kind, parent, start: start + 1, end: end + 1, line: i + 1, sig: outlineSig(lines[i]), doc: jsDocAbove(lines, start) });
+  }
+  return { lang: "js", entries, headEnd: jsHeadEnd(lines, code, depth) };
+}
+
+// A /** … */ block or a // line directly above line index `start`
+function jsDocAbove(lines, start) {
+  const j = start - 1;
+  if (j < 0) return null;
+  if (/\*\/\s*$/.test(lines[j])) {
+    let a = j;
+    while (a > 0 && !/\/\*/.test(lines[a])) a--;
+    return outlineFirstLine(lines.slice(a, j + 1).join("\n").replace(/\/\*\*?|\*\//g, "").replace(/^\s*\*\s?/gm, ""));
+  }
+  if (/^\s*\/\//.test(lines[j])) return outlineFirstLine(lines[j].replace(/^\s*\/\/+\s?/, ""));
+  return null;
+}
+
+// Shebang, header comments, directives ('use strict') and the leading imports/requires
+function jsHeadEnd(lines, code, depth) {
+  let last = 0, seen = false;
+  const statementEnd = (i) => { let k = i; while (k + 1 < code.length && depth[k + 1] > 0) k++; return k + 1; };
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!t) continue;
+    if (i === 0 && t.startsWith("#!")) { last = 1; continue; }
+    const c = code[i].trim();
+    if (!c || c === ";") { seen = seen || !/^['"]use /.test(t); last = i + 1; continue; } // comments, directives
+    if (/^import\b(?!\s*\()/.test(c) || /^(?:const|let|var)\s+[^=]+=\s*require\s*\(/.test(c) || /^export\s*(\*|\{)[^;]*\bfrom\b/.test(c)) {
       seen = true; last = statementEnd(i); i = last - 1; continue;
     }
     break;

@@ -100,3 +100,129 @@ test("an unknown language → null", () => {
   assert.equal(fn.outline("func main() {}\n", "main.go"), null);
   assert.equal(fn.outline("def x\nend\n", "x.rb"), null);
 });
+
+// ── JS / TS ──────────────────────────────────────────────────────────────────
+const TS = `export default class A extends B {
+  constructor() {
+    super();
+  }
+  static async load() {
+    return 1;
+  }
+  get size() {
+    return 2;
+  }
+  #priv() {
+    return 3;
+  }
+  handle = (e) => {
+    return e;
+  };
+}
+
+function top() {
+  const inner = () => {
+    return 1;
+  };
+  function nested() {}
+  return inner();
+}
+
+export const go = async (x) => {
+  return x;
+};
+
+const old = function () {
+  return 0;
+};
+
+interface I {
+  a: string;
+}
+
+enum E {
+  X,
+}
+
+type T = { a: string };
+
+type U = A | B;
+
+namespace N {
+  function inner2() {}
+}
+`;
+
+test("js: kinds and parents", () => {
+  const o = plain(fn.outline(TS, "src/a.ts"));
+  assert.equal(o.lang, "js");
+  assert.deepEqual(o.entries.map(e => [e.name, e.kind, e.parent]), [
+    ["A", "class", null], ["constructor", "constructor", "A"], ["load", "method", "A"], ["size", "method", "A"], ["#priv", "method", "A"], ["handle", "method", "A"],
+    ["top", "function", null], ["go", "function", null], ["old", "function", null],
+    ["I", "interface", null], ["E", "enum", null], ["T", "type", null], ["U", "type", null], ["N", "module", null], ["inner2", "function", "N"],
+  ]);
+  const at = (n) => [byName(o, n).start, byName(o, n).end];
+  assert.deepEqual(at("A"), [1, 17]);
+  assert.deepEqual(at("handle"), [14, 16]);
+  assert.deepEqual(at("top"), [19, 25]);
+  assert.deepEqual(at("go"), [27, 29]);
+  assert.deepEqual(at("T"), [43, 43]);
+  assert.deepEqual(at("U"), [45, 45]);
+  assert.deepEqual(at("inner2"), [48, 48]);
+  assert.equal(byName(o, "load").sig, "static async load() {");
+});
+
+test("js: braces inside strings, templates, comments and regexes don't count", () => {
+  const src = [
+    "function f(x) {",
+    '  const a = "}";',
+    "  const b = '{';",
+    "  const c = `${ {a: 1}.a } }`;",
+    "  // }",
+    "  /* { */",
+    "  const r = /\\}+/g;",
+    "  return /[{]/.test(x);",
+    "}",
+    "function g() {",
+    "}",
+  ].join("\n");
+  const o = plain(fn.outline(src, "f.js"));
+  assert.deepEqual(o.entries.map(e => [e.name, e.start, e.end]), [["f", 1, 9], ["g", 10, 11]]);
+});
+
+test("js: a division isn't a regex", () => {
+  const o = plain(fn.outline("const r = a / b;\nfunction f() { return x / 2 / y; }\nfunction g() {\n}\n", "f.js"));
+  assert.deepEqual(o.entries.map(e => [e.name, e.start, e.end]), [["f", 2, 2], ["g", 3, 4]]);
+});
+
+test("tsx: JSX with an apostrophe in its text", () => {
+  const o = plain(fn.outline("export function Card() {\n  return (<p>Don't {name}</p>);\n}\nfunction Next() {\n}\n", "Card.tsx"));
+  assert.deepEqual(o.entries.map(e => [e.name, e.start, e.end]), [["Card", 1, 3], ["Next", 4, 5]]);
+});
+
+test("js: decorators and the doc comment above", () => {
+  const o = plain(fn.outline("import x from 'x';\n\n/** Opens it. */\n@Injectable()\nclass S {\n}\n", "s.ts"));
+  assert.deepEqual([o.entries[0].name, o.entries[0].start, o.entries[0].line, o.entries[0].doc], ["S", 4, 5, "Opens it."]);
+});
+
+test("js: headEnd covers the header comment, 'use strict', imports and requires", () => {
+  const src = "#!/usr/bin/env node\n// Tool header.\n'use strict';\nimport {\n  a,\n} from \"a\";\nconst b = require(\"b\");\n\nfunction f() {}\n";
+  assert.equal(fn.outline(src, "t.js").headEnd, 7);
+  assert.equal(fn.outline("const x = 1;\nfunction f() {}\n", "t.js").headEnd, 0);
+});
+
+test("js: unbalanced braces → null", () => {
+  assert.equal(fn.outline("function f() {\n  if (x) {\n}\n", "f.js"), null);
+  assert.equal(fn.outline("function f() {\n}\n}\n", "f.js"), null);
+});
+
+test("js: a regex right after an arrow is a regex", () => {
+  const o = plain(fn.outline("function f(xs) {\n  return xs.every(l =>\n    /^a/.test(l)) && xs.some(l => /}/.test(l));\n}\nfunction g() {\n}\n", "f.js"));
+  assert.deepEqual(o.entries.map(e => [e.name, e.start, e.end]), [["f", 1, 4], ["g", 5, 6]]);
+});
+
+test("ts: a class header with multi-line generics keeps its body and methods", () => {
+  const src = "export class Tool extends Base<\n  Params,\n  Result\n> {\n  static readonly Name = 'x';\n\n  async execute(o: { a: string }): Promise<Result> {\n    return run(o);\n  }\n}\n";
+  const o = plain(fn.outline(src, "tool.ts"));
+  assert.deepEqual(o.entries.map(e => [e.name, e.kind, e.parent, e.start, e.end]), [["Tool", "class", null, 1, 10], ["execute", "method", "Tool", 7, 9]]);
+});
