@@ -99,3 +99,13 @@ test("abstaining on an answerable question is not 'better'", () => {
   assert.deepEqual(r.gotBetter, []);
   assert.ok(r.gotWorse.some(w => w.components.includes("abstains")));
 });
+
+test("summarise counts the outlines sent and trimmed", () => {
+  const s = R.summarise([
+    result("a", { outlines: [{ path: "x.py", trimmed: true }, { path: "y.py", trimmed: false }] }),
+    result("b", { outlines: [{ path: "z.ts", trimmed: true }] }),
+    result("c"),
+    result("d", { stats: { done: false }, outlines: [{ path: "q.py", trimmed: true }] }),
+  ]);
+  assert.deepEqual(s.outlines, { sent: 3, trimmed: 2 });
+});

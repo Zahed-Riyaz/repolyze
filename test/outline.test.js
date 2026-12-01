@@ -259,3 +259,8 @@ test("formatOutline keeps top-level entries and method names when over its limit
   assert.ok(cut.text.length <= 80, cut.text);
   assert.equal(cut.text, "L 40-412   class Session — A Requests session\n  methods: __init__, request");
 });
+
+test("js: the doc is the first line of a // comment block above", () => {
+  const o = plain(fn.outline("// The 0–100 health score.\n// Replies matter most.\nfunction scoreHealth() {\n}\n", "h.js"));
+  assert.equal(o.entries[0].doc, "The 0–100 health score.");
+});

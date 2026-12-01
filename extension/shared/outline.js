@@ -294,7 +294,7 @@ function outlineJs(src) {
   return { lang: "js", entries, headEnd: jsHeadEnd(lines, code, depth) };
 }
 
-// A /** … */ block or a // line directly above line index `start`
+// The first line of a /** … */ block or // block directly above line index `start`
 function jsDocAbove(lines, start) {
   const j = start - 1;
   if (j < 0) return null;
@@ -303,7 +303,11 @@ function jsDocAbove(lines, start) {
     while (a > 0 && !/\/\*/.test(lines[a])) a--;
     return outlineFirstLine(lines.slice(a, j + 1).join("\n").replace(/\/\*\*?|\*\//g, "").replace(/^\s*\*\s?/gm, ""));
   }
-  if (/^\s*\/\//.test(lines[j])) return outlineFirstLine(lines[j].replace(/^\s*\/\/+\s?/, ""));
+  if (/^\s*\/\//.test(lines[j])) {
+    let a = j; // the first line of the // block
+    while (a > 0 && /^\s*\/\//.test(lines[a - 1])) a--;
+    return outlineFirstLine(lines.slice(a, j + 1).map(l => l.replace(/^\s*\/\/+\s?/, "")).join("\n"));
+  }
   return null;
 }
 

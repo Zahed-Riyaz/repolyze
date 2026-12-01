@@ -133,6 +133,17 @@ test("a vague question gets the most-called functions, not the uncalled ones", (
   assert.ok(cost(text, r) <= 4000);
 });
 
+test("a word and its stem count once in a name", () => {
+  const body = fill(30, i => `  work(${i}); // some filler text`);
+  const text = [...fill(150, i => `const filler${i} = "${"x".repeat(40)}";`),
+    "function healthCheck() {", ...body, "}",
+    "function issueList() {", ...body, "}"].join("\n");
+  // Room for one function: both name one question word, so the earlier one wins
+  const r = plain(pure.extractSnippets(text, ["issue", "issu", "health"], 3200, [], "src/h.js"));
+  assert.ok(covers(r, 151, 182), JSON.stringify(r.ranges));
+  assert.ok(!covers(r, 190), "issue + issu isn't two words");
+});
+
 test("the head keeps the header comment and imports; with neither, the first 25 lines", () => {
   const code = fill(300, i => `function f${i}() { return ${i}; }`);
   const withHead = ["// Auth helpers.", "// Tokens and sessions.", 'import a from "a";', 'import b from "b";', "", ...code].join("\n");

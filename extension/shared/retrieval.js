@@ -613,10 +613,12 @@ function outlineSnippets(lines, o, terms, maxChars, strong) {
   take({ start: 1, end: o.headEnd ? Math.min(o.headEnd, 40) : Math.min(lines.length, 25) });
 
   const low = (s) => String(s || "").toLowerCase();
+  // A word and its stem ("issue", "issu") count once: keep the shortest of each
+  const words = terms.filter(t => !terms.some(u => u !== t && u.length < t.length && t.startsWith(u)));
   const strongSet = new Set(strong);
   const bodies = new Map(o.entries.map(e => [e, low(lines.slice(e.line - 1, e.end).join("\n"))]));
-  const nameHits = (e) => terms.filter(t => low(e.name).includes(t)).length;
-  const docHits = (e) => terms.filter(t => low(e.doc).includes(t)).length;
+  const nameHits = (e) => words.filter(t => low(e.name).includes(t)).length;
+  const docHits = (e) => words.filter(t => low(e.doc).includes(t)).length;
   const pointed = (e) => (strongSet.has(low(e.name).replace(/^#/, "")) ? 1000 : 0) + 6 * nameHits(e) + 3 * docHits(e);
   const vague = !o.entries.some(e => nameHits(e) || docHits(e));
   const callable = o.entries.filter(e => OUTLINE_CALLABLE.has(e.kind));
@@ -634,7 +636,7 @@ function outlineSnippets(lines, o, terms, maxChars, strong) {
   const score = (e) => {
     if (e.kind === "module") return 0;
     if (e.kind === "class" || e.kind === "interface") return pointed(e);
-    return pointed(e) + Math.min(4, terms.filter(t => bodies.get(e).includes(t)).length) + centrality(e);
+    return pointed(e) + Math.min(4, words.filter(t => bodies.get(e).includes(t)).length) + centrality(e);
   };
 
   const ranked = o.entries.map(e => ({ e, s: score(e) })).filter(x => x.s > 0)

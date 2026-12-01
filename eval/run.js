@@ -5,6 +5,7 @@
 //           file in its first 5?
 //   ask   — Ask's retrieval for "Summary & plan": are the needed files read, and
 //           is each needed function's definition line in what's sent?
+//   whole — is each needed function sent whole (its outline range), not just its first line?
 // This repo is served from disk as if it were on GitHub (eval/ itself excluded),
 // so it's offline and repeatable. Without a model, the file picker's fallback
 // (path ranking) stands in for it; set EVAL_AI_PROVIDER and EVAL_AI_KEY to use a
@@ -61,7 +62,11 @@ async function runOne(panel, issue, n) {
     const file = need.find(f => definitionLine(panel, f, name));
     const line = file && definitionLine(panel, file, name);
     const sent = !!line && sources.some(s => s.path === file && s.start <= line && s.end >= line);
-    return { name, file, line, sent };
+    // Whole: every line of the definition (its outline range) was sent, not just its first
+    const entry = line && panel.fn.outline(fs.readFileSync(path.join(ROOT, file), "utf8"), file)?.entries.find(e => e.line === line);
+    const whole = !!entry && Array.from({ length: entry.end - entry.start + 1 }, (_, k) => entry.start + k)
+      .every(l => sources.some(s => s.path === file && s.start <= l && s.end >= l));
+    return { name, file, line, sent, whole };
   });
   return {
     level: issue.level, n, title: issue.title,
@@ -84,10 +89,11 @@ async function main() {
   if (process.argv.includes("--json")) { console.log(JSON.stringify(results, null, 2)); return; }
   const mark = (b) => (b ? "✓" : "✗");
   console.log(`Retrieval eval — ${ISSUES.length} made-up issues about this repo · ${anonymous ? "signed out" : "signed in (code search from disk)"} · picker: ${useAI ? `${process.env.EVAL_AI_PROVIDER} ${panel.fn.modelFor()}` : "path ranking (no model)"}\n`);
-  console.log("lvl  #   brief  ask  defs   issue");
+  console.log("lvl  #   brief  ask  defs   whole  issue");
   for (const r of results) {
     const d = r.defs.length ? `${r.defs.filter(x => x.sent).length}/${r.defs.length}` : " – ";
-    console.log(` ${r.level}  ${String(r.n).padStart(2)}    ${mark(r.brief)}     ${mark(r.ask)}   ${d.padEnd(4)}   ${r.title}`);
+    const w = r.defs.length ? `${r.defs.filter(x => x.whole).length}/${r.defs.length}` : " – ";
+    console.log(` ${r.level}  ${String(r.n).padStart(2)}    ${mark(r.brief)}     ${mark(r.ask)}   ${d.padEnd(4)}   ${w.padEnd(5)}  ${r.title}`);
     if (!r.pass) {
       console.log(`         read: ${r.read.join(", ") || "(nothing)"}`);
       for (const d of r.defs.filter(x => !x.sent)) console.log(`         missing: ${d.name} (${d.file || "not found"}${d.line ? `:${d.line}` : ""})`);
@@ -102,6 +108,8 @@ async function main() {
   }
   const total = results.filter(r => r.pass).length;
   console.log(`  overall: ${total}/${results.length}`);
+  const defs = results.flatMap(r => r.defs);
+  console.log(`  needed functions sent whole: ${defs.filter(d => d.whole).length}/${defs.length} (definition line sent: ${defs.filter(d => d.sent).length}/${defs.length})`);
 }
 
 main().catch(err => { console.error(err); process.exit(1); });

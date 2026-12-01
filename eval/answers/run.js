@@ -78,7 +78,7 @@ async function runQuestion({ q, pin, evalServer, temperature, seed, ratio }) {
     const previousQuestion = [...history].reverse().find(m => m.role === "user")?.text;
     const question = q.turns[q.turns.length - 1];
 
-    const { context, sources } = await panel.fn.buildChatContext(repo, question, previousQuestion, () => {}, {});
+    const { context, sources, outlines = [] } = await panel.fn.buildChatContext(repo, question, previousQuestion, () => {}, {});
     const { system, contents } = panel.fn.buildChatPrompt({ repo, context, question, history, historyBudget: Math.floor(panel.fn.contextBudget() * 0.25) });
     const answer = await panel.fn.callAIStreaming(contents, () => {}, { system });
     const latencyMs = Date.now() - t0;
@@ -111,6 +111,7 @@ async function runQuestion({ q, pin, evalServer, temperature, seed, ratio }) {
       ...base,
       sources: sources.map(s => ({ path: s.path, start: s.start, end: s.end, via: s.via })),
       contextChars: context.length,
+      outlines,
       answer: q.set === "holdout" ? null : answer, // holdout answers are never kept
       answerChars: answer.length,
       stats, calls: calls.length, truncation, scores, latencyMs,
@@ -132,6 +133,7 @@ function printSummary(summary) {
   }
   const truncated = Object.entries(summary.truncated).map(([s, n]) => `${s} ${n}`).join(", ") || "none";
   console.log(`\ntruncated? ${truncated}`);
+  console.log(`outlines sent: ${summary.outlines.sent} · trimmed by the 40% cap: ${summary.outlines.trimmed}`);
   if (summary.errors.length) console.log(`failed (no answer, left out): ${summary.errors.join(", ")}`);
 }
 

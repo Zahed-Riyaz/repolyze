@@ -30,9 +30,11 @@ const failed = (r) => !!(r.error || r.stats?.done === false);
 
 function summarise(results) {
   const byType = {}, truncated = {}, errors = [];
+  const outlines = { sent: 0, trimmed: 0 }; // large files sent as an outline, and how many hit the 40% cap
   for (const r of results) {
     if (r.truncation?.truncated) truncated[r.set] = (truncated[r.set] || 0) + 1;
     if (failed(r)) errors.push(r.id);
+    else for (const o of r.outlines || []) { outlines.sent++; if (o.trimmed) outlines.trimmed++; }
     if (excluded(r)) continue;
     const t = (byType[r.type] ||= { n: 0, pass: 0, fileHit: 0, fileTotal: 0, symHit: 0, symTotal: 0, mentionHit: 0, mentionTotal: 0, abstains: 0, unknown: 0, wrongFile: 0, groundedIn: 0, groundedTotal: 0, contextChars: 0 });
     const s = r.scores;
@@ -48,7 +50,7 @@ function summarise(results) {
     t.contextChars += r.contextChars || 0;
   }
   for (const t of Object.values(byType)) t.contextChars = Math.round(t.contextChars / t.n);
-  return { byType, truncated, errors };
+  return { byType, truncated, errors, outlines };
 }
 
 // A baseline keeps scores, never answers
