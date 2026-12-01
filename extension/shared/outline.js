@@ -324,3 +324,43 @@ function jsHeadEnd(lines, code, depth) {
   }
   return seen ? last : 0;
 }
+
+// ── The outline as text ──────────────────────────────────────────────────────
+//   L 40-412   class Session — A Requests session
+//     L 498-591  method request(self, method, url, …) — Constructs a Request
+// Over maxChars: only top-level entries, each container's members as one
+// "methods:" line; still over, lines are cut from the end. trimmed says so.
+const OUTLINE_CALLABLE = new Set(["function", "method", "constructor"]);
+
+function outlineParams(entry) {
+  const sig = entry.sig || "";
+  const at = sig.indexOf("(", Math.max(0, sig.indexOf(entry.name.replace(/^#/, "")) ));
+  if (at < 0) return "()";
+  let depth = 0, end = -1;
+  for (let i = at; i < sig.length; i++) {
+    if ("([{<".includes(sig[i])) depth++;
+    else if (")]}>".includes(sig[i]) && !(sig[i] === ">" && sig[i - 1] === "=")) { depth--; if (depth === 0) { end = i; break; } }
+  }
+  const inner = sig.slice(at + 1, end < 0 ? sig.length : end).trim();
+  const parts = inner ? inner.split(",").map(p => p.trim()).filter(Boolean) : [];
+  const kept = [];
+  for (const p of parts) { if ([...kept, p].join(", ").length > 24) break; kept.push(p); }
+  const more = end < 0 || kept.length < parts.length;
+  return `(${[...kept, ...(more ? ["…"] : [])].join(", ")})`;
+}
+
+function formatOutline(entries, maxChars) {
+  const byName = new Map(entries.map(e => [e.name, e]));
+  const level = (e) => { let n = 0, p = e.parent; while (p && n < 4) { n++; p = byName.get(p)?.parent; } return n; };
+  const lineOf = (e) => `${"  ".repeat(level(e))}${`L ${e.start}-${e.end}`.padEnd(11)}${e.kind} ${e.name}${OUTLINE_CALLABLE.has(e.kind) ? outlineParams(e) : ""}${e.doc ? ` — ${e.doc}` : ""}`;
+  const full = entries.map(lineOf).join("\n");
+  if (full.length <= maxChars) return { text: full, trimmed: false };
+  const lines = [];
+  for (const e of entries.filter(e => !e.parent)) {
+    lines.push(lineOf(e));
+    const members = entries.filter(m => m.parent === e.name).map(m => m.name);
+    if (members.length) lines.push(`  methods: ${members.join(", ")}`);
+  }
+  while (lines.length && lines.join("\n").length > maxChars) lines.pop();
+  return { text: lines.join("\n"), trimmed: true };
+}

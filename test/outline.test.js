@@ -226,3 +226,36 @@ test("ts: a class header with multi-line generics keeps its body and methods", (
   const o = plain(fn.outline(src, "tool.ts"));
   assert.deepEqual(o.entries.map(e => [e.name, e.kind, e.parent, e.start, e.end]), [["Tool", "class", null, 1, 10], ["execute", "method", "Tool", 7, 9]]);
 });
+
+// ── The outline as text ──────────────────────────────────────────────────────
+const ENTRIES = [
+  { name: "Session", kind: "class", parent: null, start: 40, end: 412, line: 40, sig: "class Session(SessionRedirectMixin):", doc: "A Requests session" },
+  { name: "__init__", kind: "constructor", parent: "Session", start: 52, end: 60, line: 52, sig: "def __init__(self):", doc: null },
+  { name: "request", kind: "method", parent: "Session", start: 498, end: 591, line: 498, sig: "def request(self, method, url, params=None, data=None):", doc: "Constructs a Request" },
+  { name: "session", kind: "function", parent: null, start: 700, end: 720, line: 700, sig: "def session():", doc: "Returns a Session" },
+];
+
+test("formatOutline lists entries with methods under their parent", () => {
+  assert.deepEqual(plain(fn.formatOutline(ENTRIES, 10000)), { trimmed: false, text: [
+    "L 40-412   class Session — A Requests session",
+    "  L 52-60    constructor __init__(self)",
+    "  L 498-591  method request(self, method, url, …) — Constructs a Request",
+    "L 700-720  function session() — Returns a Session",
+  ].join("\n") });
+  assert.equal(fn.formatOutline([{ name: "f", kind: "function", parent: null, start: 1, end: 9, line: 1, sig: "def f(", doc: null }], 1000).text, "L 1-9      function f(…)");
+});
+
+test("formatOutline keeps top-level entries and method names when over its limit, then cuts lines", () => {
+  const full = fn.formatOutline(ENTRIES, 10000).text;
+  const t = plain(fn.formatOutline(ENTRIES, full.length - 1));
+  assert.equal(t.trimmed, true);
+  assert.equal(t.text, [
+    "L 40-412   class Session — A Requests session",
+    "  methods: __init__, request",
+    "L 700-720  function session() — Returns a Session",
+  ].join("\n"));
+  const cut = plain(fn.formatOutline(ENTRIES, 80));
+  assert.equal(cut.trimmed, true);
+  assert.ok(cut.text.length <= 80, cut.text);
+  assert.equal(cut.text, "L 40-412   class Session — A Requests session\n  methods: __init__, request");
+});
