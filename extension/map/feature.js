@@ -35,10 +35,16 @@ const featureTextWords = (text) => (text || "").toLowerCase().split(/[^a-z0-9]+/
 
 const FEATURE_JS_SKIP = new Set(["if", "for", "while", "switch", "catch", "function", "return", "with", "constructor"]);
 
-// The functions and classes in a file: { name, line (1-based), doc, body }. Python ends a function by
-// indentation; JS/TS at the next function or class start (good enough to see what it calls).
+// The functions and classes in a file: { name, line (1-based), doc, body }, from the file's outline
+// (outline.js: real ends, decorators, methods under their class). A file the outline can't parse
+// falls back to the old cut: Python by indentation, JS/TS at the next function or class start.
 function codeFunctions(text, path) {
   const lines = String(text ?? "").split("\n");
+  const o = outline(String(text ?? ""), path);
+  if (o) {
+    return o.entries.filter(e => !["type", "enum", "interface", "module"].includes(e.kind))
+      .map(e => ({ name: e.name, line: e.line, doc: e.doc, body: lines.slice(e.line, e.end).join("\n") }));
+  }
   const out = [];
   if (/\.py$/.test(path)) {
     lines.forEach((l, i) => {
