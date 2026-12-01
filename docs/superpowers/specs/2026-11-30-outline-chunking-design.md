@@ -1,6 +1,6 @@
 # Outline chunking — design
 
-_2026-11-30 · status: proposed · built after the answer eval (`2026-11-30-answer-eval-design.md`) has a baseline_
+_2026-11-30 · status: built 2026-12-01 (plan `docs/superpowers/plans/2026-12-01-outline-chunking.md`) · answer-eval measurement pending_
 
 ## Why
 
@@ -162,3 +162,10 @@ In `retrieval.test.js`:
 - The exact regexes per language.
 - How `codeFunctions` maps onto `outline()`. It keeps returning `{name, line, doc, body}` for `featureTrace`.
 - The 40% outline cap and the score weights, as starting points.
+
+## Results so far (2026-12-01)
+
+- **Parsing, on the answer eval's five repos:** 4,183 of 4,197 Python/JS/TS files outline (the rest, JSX-heavy TSX and a few test files, fall back to line windows), and all 41 tune-set gold function ranges match the outline exactly.
+- **Retrieval eval:** 12/15, up from 11/15. Issue 9 (`startGuide`) now passes, and none that passed before fails. Definition lines sent: 10/10. Functions sent whole: 7/10.
+- **Two fixes the retrieval eval forced:** a word and its stem ("issue", "issu") count once in a name or doc line; and a `//` block's first line is its doc (the line above the function was used before). Without them, `scoreHealth` lost its place in `insights.js` to functions with stem-inflated scores.
+- **Answer eval:** not yet run against `base`. Two attempts hung inside Ollama while the machine's swap was full: a plain 40k-character prompt to a fresh server didn't finish in 5 minutes, against about 1 minute in the base run.
