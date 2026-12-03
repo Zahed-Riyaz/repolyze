@@ -1643,3 +1643,4 @@ a.cite-prose.cite-unverified { color: var(--warning); text-decoration-style: das
 .brief-map:empty { display: none; }
 .brief-chain { font-family: var(--mono); overflow-wrap: anywhere; }
 .brief-chain strong { color: var(--fg); }
+.sp-delete-key { margin: -6px 0 12px; }

@@ -183,9 +183,10 @@ function startGuide() {
     const saved = states.get(key);
     if (saved && saved.phase !== "loading") { state = saved; draw(); return; }
     // Signed in (5,000/hour) → load right away; signed out (60/hour) → on request
-    const { githubToken } = await chrome.storage.local.get(["githubToken"]);
-    state = { phase: "idle", open: !!githubToken, auto: !!githubToken };
-    if (githubToken) load(); else draw();
+    // Ask the worker rather than reading storage, so the token never enters the page's process
+    const signedIn = await chrome.runtime.sendMessage({ type: "signed-in" }).then((r) => !!r?.signedIn, () => false);
+    state = { phase: "idle", open: signedIn, auto: signedIn };
+    if (signedIn) load(); else draw();
   }
 
   chrome.storage.local.get(["pageGuide"]).then(({ pageGuide }) => {

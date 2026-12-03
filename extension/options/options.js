@@ -128,7 +128,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     selectedProvider = "groq";
     selectProvider("groq", false);
     updateBadge("groq", "");
-    showStatus("status-msg", "AI settings cleared.");
+    showStatus("status-msg", "Key deleted from this browser. To revoke it too, delete it on your provider's site.");
   });
 
   // Save GitHub token
@@ -143,10 +143,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Clear GitHub token
   document.getElementById("clear-gh-btn").addEventListener("click", async () => {
-    await chrome.storage.local.remove(["githubToken"]);
+    await forgetGitHubToken(); // and everything read with it, as Sign out does
     document.getElementById("gh-token").value = "";
     document.getElementById("gh-token").placeholder = "ghp_xxxxxxxxxxxxxxxxxxxx";
-    showStatus("gh-status-msg", "Token cleared.");
+    showStatus("gh-status-msg", "Token deleted from this browser. To revoke it too, delete it on GitHub → Settings → Developer settings.");
   });
 });
 

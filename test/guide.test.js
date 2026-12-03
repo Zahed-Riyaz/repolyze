@@ -151,6 +151,14 @@ test("the page card waits to be asked when signed out, and reads verdict → whe
   assert.match(c.guideCardHtml(page, { phase: "error", open: true, error: "<b>x</b>" }), /&lt;b&gt;x&lt;\/b&gt;/, "errors are escaped");
 });
 
+test("the page script never reads a key or token: it asks the worker whether you're signed in", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "extension", "content.js"), "utf8");
+  for (const secret of ["githubToken", "aiApiKey"]) assert.ok(!src.includes(secret), `content.js mentions ${secret}`);
+  assert.match(src, /sendMessage\(\{ type: "signed-in" \}\)/);
+  const bg = fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8");
+  assert.match(bg, /msg\?\.type === "signed-in"[\s\S]*?sendResponse\(\{ signedIn: !!githubToken \}\)/, "the worker answers with a yes/no, never the token");
+});
+
 test("the background worker loads the shared scripts in an order that works", () => {
   const bg = fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8");
   const order = bg.match(/importScripts\(([^)]*)\)/)[1].split(",").map(s => s.trim().replace(/"/g, ""));

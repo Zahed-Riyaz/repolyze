@@ -32,6 +32,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .then(sendResponse, (err) => sendResponse({ error: err.message, rateLimited: !!err.rateLimited, status: err.status || 0 }));
     return true; // answers asynchronously
   }
+  if (msg?.type === "signed-in") {
+    // The page script only learns yes/no, never the token itself
+    tokenReady.then(() => sendResponse({ signedIn: !!githubToken }), () => sendResponse({ signedIn: false }));
+    return true;
+  }
   if (msg?.type === "open-panel" && sender.tab?.id) {
     // Must run while the click that sent the message still counts as a user action
     chrome.sidePanel.open({ tabId: sender.tab.id })

@@ -2,6 +2,8 @@
 // history budgets, context windows, and retrieval choices that help every model
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { loadPanel, plain } = require("./helpers/panel");
 const { githubMock, sseReply } = require("./helpers/github-mock");
 
@@ -237,6 +239,49 @@ test("the chosen model is what every provider is asked for", async () => {
   gem.run(`aiProvider = "gemini"; aiApiKey = "AIza-test"; aiModels = { gemini: "gemini-2.5-pro" }`);
   await gem.fn.callAIStreaming(contents, () => {}, {});
   assert.match(url, /\/models\/gemini-2\.5-pro:streamGenerateContent/);
+});
+
+test("Settings: Delete saved key removes the AI key from this browser, and shows only when there is one", async () => {
+  const empty = loadPanel({ fetch: async () => new Response("{}") });
+  empty.fn.initSettingsTab();
+  assert.equal(empty.el("sp-delete-key-btn").hidden, true, "nothing saved → no delete button");
+
+  const fresh = loadPanel({ fetch: async () => new Response("{}") });
+  fresh.run(`aiProvider = "groq"; aiApiKey = "gsk_saved"`);
+  Object.assign(fresh.chrome.storage.local.data, { aiProvider: "groq", aiApiKey: "gsk_saved" });
+  fresh.fn.initSettingsTab();
+  assert.equal(fresh.el("sp-delete-key-btn").hidden, false);
+
+  await fresh.el("sp-delete-key-btn").listeners.click[0]();
+  assert.equal(fresh.chrome.storage.local.data.aiApiKey, undefined, "gone from storage");
+  assert.equal(fresh.run("aiApiKey"), "", "and from memory");
+  assert.equal(fresh.el("sp-api-key").value, "");
+  assert.equal(fresh.el("sp-api-key").placeholder, "gsk_...", "no masked key left on screen");
+  assert.equal(fresh.el("sp-delete-key-btn").hidden, true);
+  assert.match(fresh.el("sp-status").textContent, /deleted from this browser[\s\S]*revoke it/i);
+  assert.match(fresh.el("sp-active-badge").textContent, /Not configured/);
+});
+
+test("Settings: saving a key brings the delete button back", async () => {
+  const panel = loadPanel({ fetch: async () => new Response("{}") });
+  panel.fn.initSettingsTab();
+  panel.el("sp-api-key").value = "gsk_new";
+  await panel.el("sp-save-btn").listeners.click[0]();
+  assert.equal(panel.chrome.storage.local.data.aiApiKey, "gsk_new");
+  assert.equal(panel.el("sp-delete-key-btn").hidden, false);
+});
+
+test("key and token fields are password fields with a delete button, on both settings pages", () => {
+  const read = (p) => fs.readFileSync(path.join(__dirname, "..", "extension", p), "utf8");
+  const panelHtml = read("panel/sidepanel.html");
+  const optionsHtml = read("options/options.html");
+  for (const [html, ids] of [[panelHtml, ["sp-api-key", "sp-gh-token"]], [optionsHtml, ["ai-key", "gh-token"]]]) {
+    for (const id of ids) assert.match(html, new RegExp(`<input type="password" id="${id}"`), id);
+  }
+  assert.match(panelHtml, /id="sp-delete-key-btn"[^>]*>Delete saved key</);
+  assert.match(panelHtml, /id="sp-clear-gh-btn"[^>]*>Delete token</);
+  assert.match(optionsHtml, /id="clear-ai-btn">Delete key</);
+  assert.match(optionsHtml, /id="clear-gh-btn">Delete token</);
 });
 
 test("Settings: pick a model from the list or any ID, and changing only the model keeps the saved key", async () => {

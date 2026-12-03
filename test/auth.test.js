@@ -168,3 +168,26 @@ test("the shipped client ID is an OAuth App's, not a GitHub App's", () => {
   const id = loadPanel({ fetch: async () => json({}) }).run("AUTH.clientId");
   assert.doesNotMatch(id, /^Iv/, "GitHub App user tokens can't see PR events in issue timelines");
 });
+
+test("forgetGitHubToken removes the token, the account and everything read with it, keeping public data", async () => {
+  const panel = loadPanel({ fetch: async () => json({}) });
+  const data = panel.chrome.storage.local.data;
+  Object.assign(data, {
+    githubToken: "ghp_x", githubUser: { login: "ada" }, stackProfile: { langs: [] },
+    "gh:auth:/repos/o/secret": { body: 1 }, "gh:anon:/repos/o/open": { body: 2 },
+    map_o_secret: { private: true }, map_o_open: { sha: "t" }, aiApiKey: "gsk_kept",
+  });
+  await panel.fn.forgetGitHubToken();
+  for (const k of ["githubToken", "githubUser", "stackProfile", "gh:auth:/repos/o/secret", "map_o_secret"]) assert.equal(data[k], undefined, k);
+  for (const k of ["gh:anon:/repos/o/open", "map_o_open", "aiApiKey"]) assert.ok(data[k], k);
+});
+
+test("the options page's Delete token does the same full clean-up as signing out", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "..", "extension", "options", "options.html"), "utf8");
+  assert.match(html, /<script src="\.\.\/shared\/github\.js"><\/script>[\s\S]*<script src="options\.js">/);
+  const js = fs.readFileSync(path.join(__dirname, "..", "extension", "options", "options.js"), "utf8");
+  assert.match(js, /"clear-gh-btn"[\s\S]{0,200}await forgetGitHubToken\(\)/);
+  const auth = fs.readFileSync(path.join(__dirname, "..", "extension", "panel", "auth.js"), "utf8");
+  assert.match(auth, /async function signOutOfGitHub\(\) \{\s*await forgetGitHubToken\(\)/);
+});

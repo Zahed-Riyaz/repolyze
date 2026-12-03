@@ -2107,6 +2107,8 @@ function initSettingsTab() {
         keyInput.placeholder = PROVIDER_PLACEHOLDERS[provider] || "";
       }
     }
+    // The saved key belongs to the provider in use: offer to delete it there
+    document.getElementById("sp-delete-key-btn").hidden = isOllama || !aiApiKey || provider !== aiProvider;
     document.getElementById("sp-help-links").innerHTML = PROVIDER_HELP[provider] || "";
     renderModelPicker(provider);
   }
@@ -2252,8 +2254,21 @@ function initSettingsTab() {
     }
     aiProvider = settingsProvider;
     await chrome.storage.local.set(toSave);
+    updateSettingsUI(settingsProvider);
     refreshBadge();
     showSpStatus("sp-status", "✓ Saved! Head to any GitHub repo to start.");
+  });
+
+  // Delete the saved AI key from this browser (revoking it is done on the provider's site)
+  document.getElementById("sp-delete-key-btn").addEventListener("click", async () => {
+    await chrome.storage.local.remove(["aiApiKey"]);
+    aiApiKey = "";
+    const keyInput = document.getElementById("sp-api-key");
+    keyInput.value = "";
+    keyInput.placeholder = PROVIDER_PLACEHOLDERS[settingsProvider] || "";
+    updateSettingsUI(settingsProvider);
+    refreshBadge();
+    showSpStatus("sp-status", "Key deleted from this browser. To revoke it too, delete it on your provider's site.", false, 6000);
   });
 
   // Save GitHub token
@@ -2286,7 +2301,7 @@ function initSettingsTab() {
   document.getElementById("sp-clear-gh-btn").addEventListener("click", async () => {
     document.getElementById("sp-gh-token").value = "";
     await signOutOfGitHub();
-    showSpStatus("sp-gh-status", "Token cleared.");
+    showSpStatus("sp-gh-status", "Token deleted from this browser. To revoke it too, delete it on GitHub → Settings → Developer settings.", false, 6000);
   });
 
   // Settings saved from the standalone options page must reach an open panel

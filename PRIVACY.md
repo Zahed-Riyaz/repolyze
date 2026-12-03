@@ -1,6 +1,6 @@
 # Repolyze privacy policy
 
-_Last updated: 29 November 2026_
+_Last updated: 3 December 2026_
 
 Repolyze is a Chrome extension that helps you contribute to GitHub repositories. It has **no server of its own**: everything runs in your browser. The developer collects nothing. There are no accounts, analytics, telemetry, ads or tracking, and your data is never sold or shared.
 
@@ -10,8 +10,8 @@ These are kept in Chrome's local extension storage (`chrome.storage.local`) on y
 
 | Data | Why | How long |
 |---|---|---|
-| Your GitHub token (from **Sign in with GitHub** or pasted) and your GitHub username and avatar | Higher GitHub rate limits; code search | Until you sign out or uninstall |
-| Your AI provider, model and API key | Answering questions in **Ask** | Until you change or remove it, or uninstall |
+| Your GitHub token (from **Sign in with GitHub** or pasted) and your GitHub username and avatar | Higher GitHub rate limits; code search | Until you sign out, click **Delete token**, or uninstall |
+| Your AI provider, model and API key | Answering questions in **Ask** | Until you change it, click **Delete key**, or uninstall |
 | Chat history, per repository (up to 50 messages) | Showing past answers | Until you click **Clear** or uninstall |
 | Your stack profile (languages and topics from your own public repositories and bio) and any edits you make to it | Showing which issues fit your skills | Refreshed daily while signed in; deleted on sign-out (your edits are kept) |
 | Copies of GitHub API responses | Saving your GitHub quota | Up to 3 days, size-capped; those read with your token are deleted on sign-out |
@@ -43,7 +43,8 @@ If your GitHub token can access a private repository, Repolyze can read it the s
 
 ## Your control
 
-- **Sign out** in Settings removes your token, your profile and everything read with your token, including maps of private repositories. To revoke the app's access on GitHub, go to GitHub → Settings → Applications → Authorized OAuth Apps.
+- **Sign out** or **Delete token** in Settings removes your token, your profile and everything read with your token, including maps of private repositories. To revoke the app's access on GitHub, go to GitHub → Settings → Applications → Authorized OAuth Apps (or delete a pasted token under Developer settings).
+- **Delete key** in Settings removes your AI provider key from this browser. To revoke the key itself, delete it on your provider's site.
 - **Clear** in Ask deletes a repository's chat history.
 - Turn off the guide card on issue pages in Settings.
 - Uninstall the extension to delete everything it stored.
