@@ -149,47 +149,34 @@ function applyStackEdits(profile, edits = {}) {
   return { ...profile, languages, terms };
 }
 
-// How well an issue fits the profile → { score 0–100, tier, reasons[], other[] }.
+// How well an issue fits the profile → { score 0–100 }, used to sort "Best fit".
 // `likelyPaths` are the files it probably touches. `ctx` makes it relative:
 //   repoLangs — share of the repo's code files per language (a match in the
 //               language 95% of the repo is written in barely counts)
 //   termDf    — share of the loaded issues mentioning each of your terms
 //               (a term most issues mention stops counting)
-// `other` are languages it needs that aren't in your repos (a nudge, not a penalty).
 function issueFit(issue, profile, likelyPaths = [], ctx = {}) {
   if (!profile) return null;
   const repoLangs = ctx.repoLangs || new Map();
   const termDf = ctx.termDf || new Map();
   const text = `${issue.title} ${(issue.body || "").slice(0, 2000)} ${(issue.labels || []).map(l => l.name).join(" ")}`;
   const share = new Map(profile.languages.map(l => [l.name, l.share]));
-  const needed = new Map(); // language → a file that shows it (or null if only named)
-  for (const p of likelyPaths) {
-    const lang = languageOfPath(p);
-    if (lang && !needed.has(lang)) needed.set(lang, p);
-  }
-  for (const lang of languagesMentioned(text)) if (!needed.has(lang)) needed.set(lang, null);
+  const needed = new Set([...likelyPaths.map(languageOfPath).filter(Boolean), ...languagesMentioned(text)]);
 
-  const reasons = [];
-  const other = [];
   let langPts = 0;
-  for (const [lang, path] of needed) {
+  for (const lang of needed) {
     const s = share.get(lang);
-    if (!s) { other.push(lang); continue; }
+    if (!s) continue;
     const pts = (30 + 30 * Math.min(1, s / 0.4)) * (1 - (repoLangs.get(lang) || 0)); // rarer in the repo → counts more
-    if (pts < 12) continue; // true of most of the repo: said once, above the list
-    langPts = Math.max(langPts, pts);
-    reasons.push(path ? `${lang} — ${path}` : `${lang} (mentioned)`);
+    if (pts >= 12) langPts = Math.max(langPts, pts); // below 12: true of most of the repo
   }
   let termPts = 0;
   for (const t of profile.terms) {
     if (!termRegex(t.term).test(text)) continue;
     const rarity = 1 - Math.min(1, (termDf.get(t.term) || 0) / 0.4); // in 40%+ of issues → no longer special
-    if (rarity <= 0) continue;
-    termPts += (12 + 13 * t.weight) * rarity;
-    if (reasons.filter(r => !r.includes(" — ") && !r.endsWith("(mentioned)")).length < 3) reasons.push(`mentions ${t.term}`);
+    if (rarity > 0) termPts += (12 + 13 * t.weight) * rarity;
   }
-  const score = Math.round(Math.min(100, langPts + Math.min(40, termPts)));
-  return { score, tier: score >= 55 ? "great" : score >= 30 ? "good" : null, reasons: score >= 30 ? reasons : [], other };
+  return { score: Math.round(Math.min(100, langPts + Math.min(40, termPts))) };
 }
 
 // Share of the repo's code files per language (from the tree — no request)

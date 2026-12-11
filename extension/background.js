@@ -19,8 +19,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 // The worker can be stopped at any time, so the token is re-read on wake-up
 const tokenReady = chrome.storage.local.get(["githubToken"])
-  .then(({ githubToken: t }) => retireGitHubAppToken(t || ""))
-  .then((t) => { githubToken = t; });
+  .then(({ githubToken: t }) => { githubToken = t || ""; });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.githubToken) githubToken = changes.githubToken.newValue || "";
 });

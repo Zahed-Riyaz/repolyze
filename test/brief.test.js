@@ -172,6 +172,34 @@ test("briefPeople maps files to owners and lists maintainers in the thread", () 
   assert.deepEqual(people.inThread.map(p => [p.login, p.replies]), [["bob", 2]]);
 });
 
+test("each person in the thread is tagged with their role in the organization, owners first", async () => {
+  const people = plain(pure.briefPeople([], [], [
+    comment("col", "COLLABORATOR", "hi", 1), comment("col", "COLLABORATOR", "again", 1), comment("col", "COLLABORATOR", "and again", 1),
+    comment("mem", "MEMBER", "looking", 1), comment("own", "OWNER", "ok", 1),
+  ]));
+  assert.deepEqual(people.inThread.map(p => [p.login, p.role]), [["own", "OWNER"], ["mem", "MEMBER"], ["col", "COLLABORATOR"]]);
+  const { panel } = briefPanel({ comments: [comment("mem", "MEMBER", "Timer bug", 2)] });
+  await panel.fn.showIssueBrief(baseIssue);
+  assert.match(panel.el("brief-body").innerHTML, /<h2 class="section-title">Contributors involved<\/h2>/);
+  assert.match(panel.el("brief-people").innerHTML, /title="Org member · replied 1× here"[\s\S]*>mem<\/span><span class="person-chip-why role-tag">member<\/span><span class="person-chip-why">1×</);
+});
+
+test("people who opened PRs for the issue are included, tagged with each PR's state; a maintainer keeps one chip", async () => {
+  const comments = [comment("mem", "MEMBER", "Looking", 1)];
+  const timeline = [prRef(41, "closed", false, "pat", 40), prRef(42, "open", false, "pat"), prRef(43, "closed", true, "mem"),
+    prRef(44, "open", false, "dependabot[bot]"), prRef(42, "open", false, "pat")];
+  const people = plain(pure.briefPeople([], [], comments, timeline));
+  assert.deepEqual(people.prAuthors.map(p => [p.login, p.prs.map(x => `${x.number} ${x.state}`)]), [["pat", ["41 closed", "42 open"]]], "bots left out, each PR once");
+  assert.deepEqual(people.inThread.map(p => [p.login, (p.prs || []).map(x => x.number)]), [["mem", [43]]], "the maintainer's PR joins their chip");
+
+  const { panel } = briefPanel({ comments, timeline });
+  await panel.fn.showIssueBrief(baseIssue);
+  const html = panel.el("brief-people").innerHTML;
+  assert.match(html, />pat<\/span><span class="person-chip-why pr-tag is-closed">#41 closed<\/span><span class="person-chip-why pr-tag is-open">#42 open</);
+  assert.match(html, />mem<\/span><span class="person-chip-why role-tag">member<\/span><span class="person-chip-why pr-tag is-merged">#43 merged</);
+  assert.equal((html.match(/>mem<\/span>/g) || []).length, 1);
+});
+
 test("briefMarkdown produces a shareable summary", () => {
   const md = pure.briefMarkdown({ owner: "o", repo: "r" }, baseIssue, {
     availability: pure.issueAvailability(baseIssue, [], [], NOW),
@@ -221,13 +249,15 @@ test("the brief shows availability, likely files, code owners and the steps from
 
   const body = panel.el("brief-body").innerHTML;
   assert.match(body, /class="verdict verdict-free"[\s\S]*<strong>Free to work on<\/strong>[\s\S]*class="verdict-next"[\s\S]*Comment that you'd like to take it/);
+  assert.match(body.split('class="brief-rail')[0], /<strong>Free to work on<\/strong>[\s\S]*class="hero-num"[^>]*>#7 ↗[\s\S]*class="brief-title">Timer drifts during launch countdown/, "one lead tile: the verdict, then the issue");
+  assert.doesNotMatch(body, /brief-stub/, "no separate ticket header once loaded");
   assert.match(body, /Where to start[\s\S]*Nothing in the issue or its PRs points at a file yet[\s\S]*<details class="file-guesses" open>[\s\S]*href="https:\/\/github\.com\/o\/r\/blob\/HEAD\/src\/launch\/timer\.ts"[^>]*title="src\/launch\/timer\.ts"><code>timer\.ts<\/code>[\s\S]*name matches the issue/, "only guesses → shown open, labelled as guesses; one line, the path on hover");
-  assert.match(body, /<details class="flow-step">\s*<summary class="flow-label"><span class="flow-num">1<\/span>Set up<span class="flow-sum">3 commands<\/span>/, "steps fold to a one-line summary");
+  assert.match(body, /<details class="flow-step">\s*<summary class="flow-label"><span class="flow-num">a<\/span>Set up<span class="flow-sum">3 commands<\/span>/, "steps fold to a one-line summary");
   assert.match(body, /From clone to pull request[\s\S]*Set up[\s\S]*npm ci[\s\S]*Before you push[\s\S]*npm test[\s\S]*Open the PR/);
   assert.match(body, /What CI runs · from <code>\.github\/workflows\/test\.yml<\/code>/);
   const people = panel.el("brief-people").innerHTML;
-  assert.match(people, /class="person-chip" href="https:\/\/github\.com\/ada"[^>]*title="@ada\nCode owner · timer\.ts[\s\S]*<span class="person-chip-name">ada<\/span><span class="person-chip-why">owner<\/span>/);
-  assert.match(people, /<span class="person-chip-name">bob<\/span><span class="person-chip-why">replied 1×<\/span>/);
+  assert.match(people, /class="person-chip" href="https:\/\/github\.com\/ada"[^>]*title="@ada\nCode owner · timer\.ts[\s\S]*<span class="person-chip-name">ada<\/span><span class="person-chip-why role-tag">code owner<\/span>/);
+  assert.match(people, /<span class="person-chip-name">bob<\/span><span class="person-chip-why role-tag">member<\/span><span class="person-chip-why">1×<\/span>/);
   assert.equal(aiCalls(), 0, "briefs never call the AI");
 
   const issueCalls = gh.apiCalls.filter(u => u.startsWith("/issues/7/"));
@@ -340,7 +370,7 @@ test("a saved brief older than 10 minutes is rebuilt", async () => {
 
 // ── Where the issue's files sit on the map ───────────────────────────────────
 const MAP_RAW = { "package.json": '{"main":"src/index.ts"}', "src/index.ts": 'import "./app"', "src/app.ts": 'import "./db"\nimport "./router"',
-  "src/router.ts": 'import "./db"', "src/db.ts": "export const db = 1", "lib/x.ts": "export const x = 1" };
+  "src/router.ts": 'import "./db"', "src/db.ts": "export const db = 1", "lib/x.ts": "export const x = 1", "CONTRIBUTING.md": "# Contributing" };
 function mapBriefPanel() {
   const gh = githubMock({
     "": { default_branch: "main" },
@@ -359,7 +389,8 @@ test("the brief shows the import chain to the issue's file and a way onto the ma
   const { panel } = mapBriefPanel();
   await panel.fn.loadRepoMap(panel.run("currentRepo"), {});
   await panel.fn.showIssueBrief(routerIssue);
-  assert.match(mapLine(panel), /index\.ts → app\.ts → <strong>router\.ts<\/strong>/);
+  assert.match(mapLine(panel).replace(/<span class="brief-map-arrow"[^>]*>→<\/span>/g, " → ").replace(/ title="[^"]*"/g, ""),
+    /<code class="is-start">index\.ts<\/code> → <code>app\.ts<\/code> → <code class="is-file">router\.ts<\/code>/);
   assert.match(mapLine(panel), /brief-map-open[^>]*data-file="src\/router\.ts"[^>]*>Open on the map/);
 });
 
@@ -367,14 +398,23 @@ test("a file the crawl never reached says so", async () => {
   const { panel } = mapBriefPanel();
   await panel.fn.loadRepoMap(panel.run("currentRepo"), {});
   await panel.fn.showIssueBrief({ ...baseIssue, body: "See `lib/x.ts`." });
-  assert.match(mapLine(panel), /x\.ts isn't reached from where the app starts/);
+  assert.match(mapLine(panel).replace(/<[^>]*>/g, ""), /x\.ts isn't reached from where the app starts/);
+});
+
+test("a doc the issue names (CONTRIBUTING.md) is never the file placed on the map", async () => {
+  const { panel } = mapBriefPanel();
+  await panel.fn.loadRepoMap(panel.run("currentRepo"), {});
+  await panel.fn.showIssueBrief({ ...baseIssue, body: "Per `CONTRIBUTING.md`, the bug is in `lib/x.ts`." });
+  assert.match(mapLine(panel), /data-file="lib\/x\.ts"/);
 });
 
 test("opening a brief still costs 2 requests and reads no files for the map", async () => {
   const { gh, panel } = mapBriefPanel();
   await panel.fn.showIssueBrief(routerIssue);
   assert.match(mapLine(panel), /Open on the map/);
-  assert.doesNotMatch(mapLine(panel), /→/, "no chain before the map is built");
+  assert.doesNotMatch(mapLine(panel), /brief-chain/, "no chain before the map is built");
+  assert.match(mapLine(panel).replace(/<[^>]*>/g, ""), /See where router\.ts sits in the app/, "never an empty row");
+  assert.match(panel.el("brief-body").innerHTML, /class="brief-rail is-numbered"/, "the issue brief's sections are numbered steps");
   assert.equal(gh.rawCalls.filter(u => !/README|package\.json|CODEOWNERS|\.github/.test(u)).length, 0, `raw: ${gh.rawCalls.join(", ")}`);
   assert.deepEqual(gh.apiCalls.filter(u => u.startsWith("/issues/7/")).sort(), ["/issues/7/comments?per_page=100", "/issues/7/timeline?per_page=100"]);
 });
@@ -429,4 +469,65 @@ test("a long run of open PRs, closed PRs or offers folds into one line with the 
   assert.match(html, /verdict-fold-items">[\s\S]*#4 @u4[\s\S]*#1 @u1/, "the full list, newest first");
   assert.match(html, /PR #9 by @z closed unmerged[\s\S]*No maintainer reply yet/, "fewer than 3 of a kind stay inline");
   assert.doesNotMatch(html, /Open PR #1 by @u1 ·/, "folded reasons are not repeated inline");
+});
+
+// ── Edge cases of "is it free?" ──────────────────────────────────────────────
+test("asking whether someone is on it, quoting a claim, or declining isn't a claim", () => {
+  for (const t of [
+    "Is anyone working on this?", "@ada are you still working on this?", "Still working on this?",
+    "> I'll take this\n\nDid that ever happen?", "```\nI'll take this\n```", "I am not working on this anymore",
+    "I can't work on this right now", "I can work around this by pinning the version", "I won't be able to fix this",
+    "", null, undefined,
+  ]) assert.ok(!pure.looksLikeClaim(t), String(t));
+  for (const t of [
+    "I can work on this.", "I can take this one", "I'm still working on this", "Working on it 👍",
+    "Is anyone working on this? If not, I'd like to take it.", "> is this free?\n\nI'll take it",
+  ]) assert.ok(pure.looksLikeClaim(t), t);
+});
+
+test("someone who gave the issue back no longer holds it; the last word from each person counts", () => {
+  const gaveUp = [comment("newbie", "NONE", "I'll take this", 6), comment("newbie", "NONE", "Sorry, I'm not able to work on this anymore. Someone else can take it.", 2)];
+  assert.equal(avail(baseIssue, gaveUp, []).kind, "free");
+  const backOn = [...gaveUp, comment("newbie", "NONE", "Actually I have time again, I'll take this", 1)];
+  assert.equal(avail(baseIssue, backOn, []).kind, "claimed");
+  const other = [...gaveUp, comment("grace", "NONE", "Can I work on this?", 1)];
+  const a = avail(baseIssue, other, []);
+  assert.equal(a.kind, "claimed");
+  assert.match(a.advice, /@grace/);
+  assert.equal(avail(baseIssue, [comment("asker", "NONE", "Is anyone working on this?", 1)], []).kind, "free", "a question holds nothing");
+});
+
+test("a claim counts for 30 days, to the day", () => {
+  assert.equal(avail(baseIssue, [comment("newbie", "NONE", "I'll take this", 29.9)], []).kind, "claimed");
+  assert.equal(avail(baseIssue, [comment("newbie", "NONE", "I'll take this", 30.1)], []).kind, "free");
+});
+
+test("a PR in another repository that mentions the issue isn't work on it", async () => {
+  const elsewhere = prRef(9, "open", false, "downstream");
+  elsewhere.source.issue.repository = { full_name: "other/project" };
+  elsewhere.source.issue.html_url = "https://github.com/other/project/pull/9";
+  const here = prRef(42, "open", false, "grace");
+  here.source.issue.repository = { full_name: "O/R" };
+  const unmarked = prRef(43, "closed", true, "pat");
+  const kept = plain(pure.ownTimeline([elsewhere, here, unmarked, { event: "labeled" }, { event: "cross-referenced", source: null }], { owner: "o", repo: "r" }));
+  assert.deepEqual(kept.map(ev => ev.source?.issue?.number ?? ev.event), [42, 43, "labeled", "cross-referenced"],
+    "this repo's PRs stay whatever the case of its name; a reference that doesn't say where it's from is taken as this repo's");
+  assert.deepEqual(plain(pure.ownTimeline(null, { owner: "o", repo: "r" })), []);
+
+  // in the brief: #9 there isn't #9 here — no verdict, no person, no files fetched for it
+  const { panel, gh } = briefPanel({ comments: [], timeline: [elsewhere] });
+  await panel.fn.showIssueBrief(baseIssue);
+  const html = panel.el("brief-body").innerHTML + panel.el("brief-people").innerHTML;
+  assert.match(html, /Free to work on/);
+  assert.doesNotMatch(html, /#9\b|downstream/);
+  assert.ok(!gh.apiCalls.some(u => u.startsWith("/pulls/9")), gh.apiCalls.join("\n"));
+});
+
+test("odd data never breaks the verdict: a deleted account, an empty comment, a PR with no author", () => {
+  const ghost = { user: null, author_association: "NONE", body: null, created_at: iso(1) };
+  const noAuthor = prRef(42, "open", false); noAuthor.source.issue.user = null;
+  const a = avail(baseIssue, [ghost], [noAuthor, { event: "cross-referenced", source: null }, { event: "referenced" }]);
+  assert.equal(a.kind, "open-pr");
+  assert.match(a.reasons.find(r => r.group === "open-pr").text, /^Open PR #42$/);
+  assert.equal(avail({ ...baseIssue, assignees: null, assignee: user("ada") }, [], []).kind, "assigned", "the older single-assignee field counts");
 });

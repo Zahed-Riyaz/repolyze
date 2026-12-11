@@ -1,6 +1,6 @@
 # Repolyze privacy policy
 
-_Last updated: 3 December 2026_
+_Last updated: 11 December 2026_
 
 Repolyze is a Chrome extension that helps you contribute to GitHub repositories. It has **no server of its own**: everything runs in your browser. The developer collects nothing. There are no accounts, analytics, telemetry, ads or tracking, and your data is never sold or shared.
 
@@ -11,7 +11,7 @@ These are kept in Chrome's local extension storage (`chrome.storage.local`) on y
 | Data | Why | How long |
 |---|---|---|
 | Your GitHub token (from **Sign in with GitHub** or pasted) and your GitHub username and avatar | Higher GitHub rate limits; code search | Until you sign out, click **Delete token**, or uninstall |
-| Your AI provider, model and API key | Answering questions in **Ask** | Until you change it, click **Delete key**, or uninstall |
+| Your AI provider, model and API key | Answering questions in **Ask** | Until you change it, click **Delete saved key**, or uninstall |
 | Chat history, per repository (up to 50 messages) | Showing past answers | Until you click **Clear** or uninstall |
 | Your stack profile (languages and topics from your own public repositories and bio) and any edits you make to it | Showing which issues fit your skills | Refreshed daily while signed in; deleted on sign-out (your edits are kept) |
 | Copies of GitHub API responses | Saving your GitHub quota | Up to 3 days, size-capped; those read with your token are deleted on sign-out |
@@ -30,21 +30,21 @@ Repolyze sends data only to the services it needs, and only when you use them.
   - excerpts of the repository's files;
   - the text of the issue or pull request you're asking about, if any;
   - when you click **Explain it** or **Explain this map**: the repo map (file paths and how the files connect);
+  - when a file you ask about is too long to send whole: a numbered list of that file's function and class names, with their parameters and one-line descriptions, so the model can say which ones to read. No code is in that list;
   - when you click **Fill the gaps with AI** under **How does … work?**: your question and a numbered list of the repository's function names, with their file paths, line numbers and one-line descriptions. No file contents are sent for this step.
 
-  The request goes straight from your browser to the provider, using your own API key, and that provider's privacy policy applies. Nothing goes to an AI provider when you browse, open an issue or pull request brief, view the guide card, open the repo map, or trace a feature by name.
-- **Ollama** (`localhost:11434`). If you choose Ollama, questions go to a model on your own computer and never leave it.
+  The request goes straight from your browser to the provider, using your own API key, and that provider's privacy policy applies. **On Google Gemini's free tier, Google may use what you send to improve its products** (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)); don't ask about private code on a free Gemini key. Nothing goes to an AI provider when you browse, open an issue or pull request brief, view the guide card, open the repo map, or trace a feature by name.
 
 Repolyze does **not** read your browsing history. It looks at the address of the active tab only to tell which GitHub repository, issue or pull request you're on. On GitHub issue pages it adds a small guide card. It reads the page's address to do that, never your activity on the page, and it never posts, clicks or changes anything on GitHub.
 
 ## Private repositories
 
-If your GitHub token can access a private repository, Repolyze can read it the same way as a public one. It maps a private repository only after you click to allow it. Its contents and its map are cached locally (deleted on sign-out). They are sent to your AI provider only if you ask about that repository in **Ask**. Choose Ollama if that code must stay on your machine.
+If your GitHub token can access a private repository, Repolyze can read it the same way as a public one. It maps a private repository only after you click to allow it. Its contents and its map are cached locally (deleted on sign-out). They are sent to your AI provider only if you ask about that repository in **Ask**, so if that code must not leave your organisation, don't; and avoid a free Gemini key for it (see above).
 
 ## Your control
 
 - **Sign out** or **Delete token** in Settings removes your token, your profile and everything read with your token, including maps of private repositories. To revoke the app's access on GitHub, go to GitHub → Settings → Applications → Authorized OAuth Apps (or delete a pasted token under Developer settings).
-- **Delete key** in Settings removes your AI provider key from this browser. To revoke the key itself, delete it on your provider's site.
+- **Delete saved key** in Settings removes your AI provider key from this browser. To revoke the key itself, delete it on your provider's site.
 - **Clear** in Ask deletes a repository's chat history.
 - Turn off the guide card on issue pages in Settings.
 - Uninstall the extension to delete everything it stored.

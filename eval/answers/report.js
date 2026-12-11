@@ -4,26 +4,33 @@
 // truncated or failed runs are left out of scores but their count is compared.
 
 function parseArgs(argv) {
-  const a = { set: "tune", repo: null, only: null, seeds: null, compare: null, saveBaseline: null, prodTemp: false, allowShared: false, force: false, probe: false };
+  const a = { set: "tune", repo: null, only: null, compare: null, saveBaseline: null, force: false, provider: "gemini", model: null, maxUsd: 1, oracle: false };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], next = () => argv[++i];
     if (flag === "--set") a.set = next();
     else if (flag === "--repo") a.repo = next();
     else if (flag === "--only") a.only = next();
-    else if (flag === "--seeds") a.seeds = next().split(",").map(Number).filter(Number.isFinite);
     else if (flag === "--compare") a.compare = next();
     else if (flag === "--save-baseline") a.saveBaseline = next();
-    else if (flag === "--prod-temp") a.prodTemp = true;
-    else if (flag === "--allow-shared") a.allowShared = true;
     else if (flag === "--force") a.force = true;
-    else if (flag === "--probe") a.probe = true;
+    else if (flag === "--provider") {
+      a.provider = next();
+      if (!["gemini", "anthropic"].includes(a.provider)) throw new Error(`--provider must be gemini or anthropic, not ${a.provider}`);
+    }
+    else if (flag === "--model") a.model = next();
+    else if (flag === "--oracle") a.oracle = true;
+    else if (flag === "--max-usd") {
+      a.maxUsd = Number(next());
+      if (!Number.isFinite(a.maxUsd) || a.maxUsd <= 0) throw new Error("--max-usd needs a positive number of dollars");
+    }
     else throw new Error(`unknown flag ${flag}`);
   }
   return a;
 }
 
-// At temperature 0 the seed is never used, so seeds imply production's 0.2
-const temperatureFor = (args) => (args.seeds || args.prodTemp ? 0.2 : 0);
+// --oracle: Ask reads exactly the answer key's files (no ranking, picking or following),
+// so a failure is the model's or the prompt's, not retrieval's
+const contextOptions = (q, args) => (args.oracle ? { files: [...(q.goldFiles || [])] } : {});
 
 const excluded = (r) => !!(r.error || r.stats?.done === false || r.truncation?.truncated);
 const failed = (r) => !!(r.error || r.stats?.done === false);
@@ -60,7 +67,8 @@ function toBaseline(run) {
   return copy;
 }
 
-const SETUP_FIELDS = ["ollamaVersion", "digest", "env", "temperature", "seeds", "ratio"];
+// Two runs compare only when the same model answered the same way
+const SETUP_FIELDS = ["provider", "model", "temperature", "oracle"];
 // Per question: higher is better for every component. Abstaining is right only
 // on an unanswerable question; on any other it counts against the answer.
 function components(s, type) {
@@ -114,4 +122,4 @@ function compareRuns(baseline, candidate, { force = false } = {}) {
   return { refused: null, byTypeDelta, truncatedDelta, gotWorse, gotBetter };
 }
 
-module.exports = { parseArgs, temperatureFor, summarise, toBaseline, compareRuns, excluded };
+module.exports = { contextOptions, parseArgs, summarise, toBaseline, compareRuns, excluded };

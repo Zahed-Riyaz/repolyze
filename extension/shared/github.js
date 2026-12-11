@@ -39,7 +39,6 @@ const ghInflight = new Map();        // cache key → Promise of the same
 // headers, named by X-RateLimit-Resource; they must never touch the core numbers.
 const ghState = { remaining: null, limit: null, resetAt: 0, badToken: false,
   search: { remaining: null, resetAt: 0 }, codeSearch: { remaining: null, resetAt: 0 } };
-const otherLimits = {}; // any other resource GitHub names (graphql, …): tracked, never shown
 
 class GitHubError extends Error {
   constructor(message, status, { rateLimited = false, resetAt = 0, resource = "core" } = {}) {
@@ -56,10 +55,9 @@ function resourceFor(url) {
   return path.startsWith("/search/code") ? "code_search" : path.startsWith("/search/") ? "search" : "core";
 }
 function limitsFor(resource) {
-  if (resource === "core") return ghState;
   if (resource === "search") return ghState.search;
   if (resource === "code_search") return ghState.codeSearch;
-  return (otherLimits[resource] ??= { remaining: null, resetAt: 0 });
+  return ghState;
 }
 
 function isRateLimited(resource = "core") {
@@ -150,21 +148,10 @@ async function clearGitHubCache(mode = null) {
 
 // Delete the GitHub token from this browser with everything read using it: the
 // account, your stack profile, cached responses and private repos' maps. Used by
-// Sign out, the Delete token buttons (panel and options page) and the old-token retirement.
+// Sign out and the Delete token button.
 async function forgetGitHubToken() {
   await chrome.storage.local.remove(["githubToken", "githubUser", "stackProfile"]); // your stack edits are kept
   await clearGitHubCache("auth");
-}
-
-// Sign-in first used a GitHub App, then moved to an OAuth App. That app's user
-// tokens (ghu_…) can't see pull-request events in issue timelines, so a brief
-// would call an issue free when a PR is linked to it — they're dropped once and
-// the user signs in again. OAuth (gho_…) and pasted (ghp_…, github_pat_…) stay.
-async function retireGitHubAppToken(token) {
-  if (!/^ghu_/.test(token || "")) return token;
-  await forgetGitHubToken();
-  await chrome.storage.local.set({ signInMoved: true });
-  return "";
 }
 
 function noteRateLimitHeaders(res, resource) {
@@ -193,20 +180,55 @@ function isRateLimitResponse(res, body, resource = "core") {
   return true;
 }
 
+// Saved copies handed out in place of a live answer because the quota was used
+// up: url → { repo, time it was saved }. The panel's banner says how old they
+// are; a live answer for the same URL takes it off the list.
+const ghStaleServed = new Map();
+
+// "owner/repo" a GitHub API URL is about (a search names it as repo:o/r), or null
+function repoOfUrl(url) {
+  const u = new URL(url);
+  const path = u.pathname.match(/^\/repos\/([^/]+)\/([^/]+)/);
+  if (path) return `${path[1]}/${path[2]}`;
+  return (u.searchParams.get("q") || "").match(/(?:^|\s)repo:([^\s/]+\/[^\s]+)/)?.[1] || null;
+}
+
+// A saved copy served because the quota is spent: recorded unless it's still
+// within the fresh window (then it's as good as a live answer)
+function serveStale(url, cached) {
+  if (Date.now() - cached.time >= GH_FRESH_MS) {
+    ghStaleServed.set(url, { repo: repoOfUrl(url), time: cached.time });
+    onRateLimitChange();
+  }
+  return cached;
+}
+
+// When the oldest stale copy served for this repo was saved, or null
+function staleSince(repo) {
+  let oldest = null;
+  for (const s of ghStaleServed.values()) if (s.repo === repo && (oldest === null || s.time < oldest)) oldest = s.time;
+  return oldest;
+}
+
 // GET a GitHub API URL → { status, body, link }. Cached, de-duplicated and
-// rate-limit aware; a stale cached copy is preferred over failing.
+// rate-limit aware; once the quota is spent a saved copy is served rather than
+// failing, and recorded (serveStale) so the panel can say how old it is.
 // `revalidate`: ask GitHub even if the saved copy is fresh (with its ETag, so
 // an unchanged answer is a free 304) — for when the user is looking at the thing itself
+// A page refresh (refreshFromPage): copies saved before it count as stale, so each is
+// re-checked once with its ETag — unchanged ones come back as a free 304
+let ghFreshAfter = 0;
+
 async function githubRequest(url, { revalidate = false } = {}) {
   const key = ghCacheKey(url);
   const cached = await ghCacheGet(key);
-  if (cached && !revalidate && Date.now() - cached.time < GH_FRESH_MS) return cached;
+  if (cached && !revalidate && cached.time >= ghFreshAfter && Date.now() - cached.time < GH_FRESH_MS) return cached;
   if (ghInflight.has(key)) return ghInflight.get(key);
 
   const resource = resourceFor(url);
   const request = (async () => {
     if (isRateLimited(resource)) {
-      if (cached) return cached;
+      if (cached) return serveStale(url, cached);
       throw rateLimitError(resource);
     }
     const headers = githubHeaders(url);
@@ -225,12 +247,13 @@ async function githubRequest(url, { revalidate = false } = {}) {
     if (res.status === 304 && cached) {
       const refreshed = { ...cached, time: Date.now() };
       ghCacheSet(key, refreshed);
+      ghStaleServed.delete(url);
       return refreshed;
     }
 
     const body = await res.json().catch(() => null);
     if (isRateLimitResponse(res, body, resource)) {
-      if (cached) return cached;
+      if (cached) return serveStale(url, cached);
       throw rateLimitError(resource);
     }
     if (res.status === 401 && githubToken) {
@@ -241,6 +264,7 @@ async function githubRequest(url, { revalidate = false } = {}) {
 
     const entry = { status: res.status, body, etag: res.headers.get("ETag"), link: res.headers.get("Link"), time: Date.now() };
     if (res.ok || res.status === 404) ghCacheSet(key, entry);
+    ghStaleServed.delete(url);
     return entry;
   })().finally(() => ghInflight.delete(key));
 
@@ -261,14 +285,6 @@ async function fetchGitHubPage(endpoint, repo = currentRepo, opts = {}) {
     throw new GitHubError(`GitHub API ${status}: ${body?.message || "request failed"}`, status);
   }
   return { data: body, link };
-}
-
-// Does this path exist? 404 → false; rate limits and other errors propagate.
-function githubExists(endpoint, repo) {
-  return fetchGitHub(endpoint, repo).then(() => true, err => {
-    if (err.status === 404) return false;
-    throw err;
-  });
 }
 
 // GET /rate_limit doesn't count against the limit, so it's a free way to show
@@ -304,6 +320,15 @@ function decodeGitHubContent(data) {
 
 function formatTime(ts) {
   return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// "12 min ago", "3 h ago", then days as daysAgo words them
+function timeAgo(ts) {
+  const mins = Math.round((Date.now() - ts) / 60000);
+  if (mins < 60) return `${Math.max(1, mins)} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return daysAgo(new Date(ts).toISOString());
 }
 
 function daysAgo(dateStr) {

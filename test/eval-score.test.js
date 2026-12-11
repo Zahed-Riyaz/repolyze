@@ -102,7 +102,7 @@ test("passes needs every component; unanswerable is left out", () => {
   assert.equal(S.passes(good, "unanswerable"), null);
 });
 
-// Calibration (first 10 tune answers): wording llama3.1:8b actually used
+// Calibration (first 10 tune answers): wording a model actually used
 test("abstains recognises 'doesn't contain' and 'no mention of' (gemini-unanswerable)", () => {
   assert.equal(S.abstains("The repository doesn't contain any information about storing conversation history in a PostgreSQL database."), true);
   assert.equal(S.abstains("The files seem related to the CLI, but there's no mention of a PostgreSQL database."), true);
@@ -114,4 +114,13 @@ test("claims ignores a name the answer says isn't used", () => {
   assert.deepEqual(S.claims("It doesn't use Pinecone, Chroma or FAISS.", ["Pinecone", "Chroma", "FAISS"]), []);
   assert.deepEqual(S.claims("requests doesn't use `urllib.request`; it uses urllib3.", ["urllib.request"]), []);
   assert.deepEqual(S.claims("Embeddings are stored in Pinecone.", ["Pinecone"]), ["Pinecone"]);
+});
+
+test("a required class name counts when the answer names its file (fileDiscoveryService.ts for FileDiscoveryService), but plain words don't", () => {
+  assert.equal(S.mentions("Open `packages/core/src/services/fileDiscoveryService.ts`.", ["FileDiscoveryService"]).hit, 1);
+  assert.equal(S.mentions("Read `src/scheduler/scheduler.ts:666`", ["Scheduler"]).hit, 1);
+  assert.equal(S.mentions("the scheduler runs each tool", ["Scheduler"]).hit, 0, "an ordinary word is not the class");
+  assert.equal(S.mentions("keep the session open", ["Session"]).hit, 0);
+  assert.equal(S.mentions("see sessions.py", ["Session"]).hit, 0, "a different file name");
+  assert.equal(S.mentions("see file_discovery.ts", ["FileDiscoveryService"]).hit, 0);
 });

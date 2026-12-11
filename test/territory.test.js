@@ -434,18 +434,16 @@ test("globalScripts is null with fewer than 3 scripts, a non-html entry or edges
 // ── The Repo tab card ────────────────────────────────────────────────────────
 const text = (html) => html.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&");
 
-test("the Repo tab card says where the app starts and offers the map, with no block map", async () => {
+test("the repo card offers Open the map; a public repo's map is built in the background from raw files", async () => {
   const { panel, gh } = mapPanel(SMALL_REPO);
+  const card = panel.fn.repoIdentityHtml({ full_name: "o/r", html_url: "https://github.com/o/r", owner: { login: "o", type: "User" } });
+  assert.match(card, /id="map-open"[\s\S]*How it runs ↗[\s\S]*id="map-open-sub">Where it starts, what loads what</);
   const before = gh.apiCalls.length;
-  await panel.fn.fetchRepoMap();
-  const html = panel.el("repo-map").innerHTML;
-  assert.match(text(html), /How it runs/);
-  assert.match(text(html), /▶ index\.ts → a\.ts/);
-  assert.match(html, /title="Starts in src\/index\.ts"/);
-  assert.match(text(html), /2 files read/);
-  assert.match(html, /id="map-open"/);
-  assert.match(html, /id="map-explain"/);
-  assert.doesNotMatch(html, /map-block|data-lens|<svg/);
+  await panel.fn.prefetchRepoMap();
+  assert.ok(panel.run('cacheFor("o/r").map').nodes["src/index.ts"]);
+  assert.equal(panel.el("map-open-sub").textContent, "Starts in index.ts · 2 files", "the button says where it starts once built");
+  assert.match(panel.fn.repoIdentityHtml({ full_name: "o/r", owner: {} }), /Starts in index\.ts · 2 files/, "and keeps saying it on a redraw");
+  assert.equal(panel.fn.mapButtonSub({ needsClick: true, cost: 60 }), "Private repo · reads its files on click");
   assert.equal(gh.apiCalls.length - before, 2, "the repo header and the file tree (both shared with the panel); files come from raw");
 });
 // Every other Repo tab call answers an empty list, so a healthy tab resolves true
@@ -462,41 +460,29 @@ test("a map failure leaves the rest of the Repo tab loaded", async () => {
   const p2 = loadPanel({ fetch: quietTab(gh, { failSource: true }) });
   p2.setRepo();
   assert.equal(await p2.fn.fetchRepoTab(), true, "a map failure doesn't mark the tab failed");
-  assert.match(p2.el("repo-map").innerHTML, /Try again/);
   assert.ok(p2.el("tech-list").innerHTML !== "", "the rest of the tab still rendered");
-});
-test("the map card keeps its own class through a load", async () => {
-  const { panel } = mapPanel(SMALL_REPO);
-  panel.el("repo-map").className = "card repo-map";
-  await panel.fn.fetchRepoTab();
-  assert.equal(panel.el("repo-map").className, "card repo-map");
 });
 test("a crawl where every read failed is an error, not a map, and is never stored", async () => {
   const { gh } = mapPanel(SMALL_REPO);
   const down = async (url, init) => url.startsWith("https://raw.githubusercontent.com/") ? new Response("boom", { status: 500 }) : gh.fetch(url, init);
   const panel = loadPanel({ fetch: down });
   panel.setRepo();
-  await panel.fn.fetchRepoTab();
-  const html = panel.el("repo-map").innerHTML;
-  assert.match(html, /Try again/);
-  assert.doesNotMatch(html, /map-open/);
+  await assert.rejects(panel.fn.loadRepoMap(panel.run("currentRepo")));
   assert.equal(panel.chrome.storage.local.data["map_o_r"], undefined);
   assert.equal(panel.run('cacheFor("o/r").map'), undefined);
 });
-test("a slow map for one repo never draws into the next", async () => {
+test("leaving a repo stops its background crawl", async () => {
   const { gh } = mapPanel(SMALL_REPO);
   let release; const gate = new Promise(r => { release = r; });
   const slow = async (url, init) => { if (url.startsWith("https://raw.githubusercontent.com/o/r/")) await gate; return gh.fetch(url, init); };
   const panel = loadPanel({ fetch: slow });
   panel.setRepo();
-  const first = panel.fn.fetchRepoTab();
+  const first = panel.fn.prefetchRepoMap();
   await tick(20);
   panel.setRepo("o", "other");
-  panel.el("repo-map").innerHTML = "";
   release();
   await first;
   await tick(20);
-  assert.equal(panel.el("repo-map").innerHTML, "", "nothing drawn for o/r");
   assert.ok(!gh.rawCalls.some(u => /\/src\//.test(u)), "no crawl reads after leaving");
 });
 test("returning to a repo whose crawl was stopped gets a complete map", async () => {
@@ -516,54 +502,13 @@ test("returning to a repo whose crawl was stopped gets a complete map", async ()
   await first;
   assert.ok(g.nodes["src/index.ts"] && g.nodes["src/a.ts"], "complete graph, not the stopped one");
 });
-test("folder names are escaped", async () => {
-  const raw = { "package.json": '{"main":"<img src=x onerror=1>/index.js"}', "<img src=x onerror=1>/index.js": "import './b'", "<img src=x onerror=1>/b.js": "" };
-  const { panel } = mapPanel(raw);
-  await panel.fn.fetchRepoTab();
-  const html = panel.el("repo-map").innerHTML;
-  assert.match(html, /&lt;img/);
-  assert.doesNotMatch(html, /<img src=x/);
-});
-test("a private repo waits for a click", async () => {
+test("a private repo's map isn't read from the Repo tab: it waits for the map tab", async () => {
   const { panel, gh } = mapPanel(SMALL_REPO, { private: true });
   await panel.fn.fetchRepoTab();
-  const html = panel.el("repo-map").innerHTML;
-  assert.match(text(html), /about 60/);
-  assert.match(html, /id="map-open"/, "the tab asks before it reads");
-  assert.ok(!gh.apiCalls.some(u => u.startsWith("/contents/src/")), "no source files read yet");
-  await panel.fn.fetchRepoMap({ allowPrivate: true });
-  assert.ok(gh.apiCalls.some(u => u.startsWith("/contents/src/")));
-  assert.match(panel.el("repo-map").innerHTML, /title="Starts in src\/index\.ts"/);
-});
-test("Try again after a failed private load keeps waiting for the click", async () => {
-  const { gh } = mapPanel(SMALL_REPO, { private: true });
-  let failTree = true;
-  const flaky = async (url, init) => {
-    if (failTree && url.includes("/git/trees/")) { failTree = false; return new Response("boom", { status: 500 }); }
-    return gh.fetch(url, init);
-  };
-  const panel = loadPanel({ fetch: flaky });
-  panel.setRepo();
-  await panel.fn.fetchRepoMap();
-  const html = panel.el("repo-map").innerHTML;
-  assert.match(html, /id="map-retry"/);
-  assert.doesNotMatch(html, /data-private/, "this attempt had no consent");
-  await panel.fn.handleMapClick({ target: { closest: (s) => (s === "#map-retry" ? { dataset: {} } : null) } });
-  assert.match(text(panel.el("repo-map").innerHTML), /about 60/);
-  assert.equal(gh.apiCalls.filter(u => u.startsWith("/contents/")).length, 0, "no contents reads");
-});
-test("Try again after a failed clicked private load keeps its consent", async () => {
-  const { gh } = mapPanel(SMALL_REPO, { private: true });
-  let failTree = true;
-  const panel = loadPanel({ fetch: async (url, init) => {
-    if (failTree && url.includes("/git/trees/")) { failTree = false; return new Response("boom", { status: 500 }); }
-    return gh.fetch(url, init);
-  } });
-  panel.setRepo();
-  await panel.fn.fetchRepoMap({ allowPrivate: true });
-  assert.match(panel.el("repo-map").innerHTML, /id="map-retry"[^>]*data-private="1"/);
-  await panel.fn.handleMapClick({ target: { closest: (s) => (s === "#map-retry" ? { dataset: { private: "1" } } : null) } });
-  assert.match(panel.el("repo-map").innerHTML, /title="Starts in src\/index\.ts"/);
+  await tick(20);
+  assert.ok(!gh.apiCalls.some(u => u.startsWith("/contents/src/")), "no source files read");
+  await panel.fn.loadRepoMap(panel.run("currentRepo"), { allowPrivate: true });
+  assert.ok(gh.apiCalls.some(u => u.startsWith("/contents/src/")), "read once allowed");
 });
 
 // ── What a file says about itself ────────────────────────────────────────────

@@ -4,7 +4,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const s = await serve();
   const { browser, page } = await launch({ width: 1920, height: 1080, scale: 1 });
-  await page.evaluateOnNewDocument(() => { if (window === window.top) window.__store = { local: { aiProvider: "ollama", pageGuide: false }, session: {} }; });
+  await page.evaluateOnNewDocument(() => { if (window === window.top) window.__store = { local: { aiProvider: "groq", pageGuide: false }, session: {} }; });
   await page.goto("http://localhost:8765/stage.html");
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const waitFor = async (frame, sel, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await D((f, s) => !!document.getElementById(f).contentDocument?.querySelector(s), frame, sel)) return; await sleep(250); } throw new Error("timeout " + sel); };
@@ -14,7 +14,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await D(() => demo.openPanel());
   await waitFor("panelf", '.tab-btn[data-tab="repo"]');
   await D(() => document.getElementById("panelf").contentDocument.querySelector('.tab-btn[data-tab="repo"]').click());
-  await waitFor("panelf", "#repo-map .map-chain");
+  await waitFor("panelf", "#repo-identity #map-open");
   await D(() => { const d = document.getElementById("panelf").contentDocument; d.querySelector('.tab-btn[data-tab="contribute"]').click(); document.getElementById("panel").classList.remove("on"); });
   await sleep(1200);
 
@@ -28,10 +28,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await D(() => demo.openPanel()); await sleep(900);
   await D(() => demo.caption("Open any repo. See <b>how it runs.</b>"));
   await D(() => demo.click("panelf", '.tab-btn[data-tab="repo"]')); await sleep(500);
-  await D(() => demo.focusOn("panelf", "#repo-map", 120)); await sleep(2600);
+  await D(() => demo.focusOn("panelf", "#repo-identity", 120)); await sleep(2600);
   // 3 · open the map
   mark("map");
-  await D(() => demo.click("panelf", "#repo-map .btn-primary, #repo-map button")); await sleep(300);
+  await D(() => demo.click("panelf", "#map-open")); await sleep(300);
   await D(() => demo.unfocus()); await waitFor("mapf", ".fm-ov-card"); await sleep(600);
   await D(() => demo.caption("The files to read, <b>in order.</b>"));
   await D(() => demo.focus(40, 80, 1100, 619)); await sleep(1500);

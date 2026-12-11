@@ -177,14 +177,6 @@ async function signOutOfGitHub() {
   onGitHubTokenChanged();
 }
 
-// Once, after retireGitHubAppToken dropped a token from the old GitHub App
-async function noteSignInMoved() {
-  const { signInMoved } = await chrome.storage.local.get(["signInMoved"]);
-  if (!signInMoved) return;
-  await chrome.storage.local.remove(["signInMoved"]);
-  showSpStatus("sp-gh-status", "Sign-in has moved to a new GitHub app — sign in again to see linked pull requests.", false, 0);
-}
-
 function handleGitHubCardClick(e) {
   const t = e.target;
   if (t.closest?.("#sp-signin-btn")) { startGitHubSignIn(); return; }

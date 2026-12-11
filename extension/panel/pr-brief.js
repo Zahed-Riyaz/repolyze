@@ -388,13 +388,14 @@ function renderPrBrief(repo, brief) {
     }),
   ];
 
+  // The same lead tile as the issue brief: the status, the PR under it (size, linked issues, branch)
+  const closes = linkedIssueNumbers(pr.body).map(n => `<a class="ticket-kind" href="https://github.com/${repo.owner}/${repo.repo}/issues/${n}" target="_blank">Closes #${n}</a>`).join("");
+  const size = `<span class="ticket-kind"><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span></span><span class="ticket-kind">${pr.changed_files} file${pr.changed_files === 1 ? "" : "s"}</span><span class="ticket-kind">${pr.commits} commit${pr.commits === 1 ? "" : "s"}</span>`;
+  const branch = `<div class="pr-branch" title="${escapeHtml(pr.head?.label || "")} → ${escapeHtml(pr.base?.ref || "")}"><b>${escapeHtml(pr.head?.ref || pr.head?.label || "")}</b> → ${escapeHtml(pr.base?.ref || "")}</div>`;
   document.getElementById("pr-brief-body").innerHTML = `
-    ${prHeaderHtml(pr, pr)}
-    <section class="verdict verdict-${tone}">
-      <p class="verdict-line"><strong>${escapeHtml(status.verdict)}</strong></p>
-      ${why ? `<div class="verdict-why">${why}</div>` : ""}
-      <p class="verdict-next">${icon("arrow-right", "icon-sm")}<span>${escapeHtml(status.advice)}</span></p>
-    </section>
+    ${briefHeroHtml({ tone, verdict: status.verdict, item: pr, why, advice: status.advice,
+      by: `<img src="${avatarUrl(pr.user.avatar_url, 32)}" class="avatar-sm" alt="" loading="lazy">${escapeHtml(pr.user.login)} · ${daysAgo(pr.created_at)}`,
+      chips: size + closes, extra: branch })}
     <div class="brief-rail">
     ${askRowHtml("pr")}
     ${stackSectionHtml(prStack(pr, files), stackProfile, "What it touches")}

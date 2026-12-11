@@ -36,7 +36,6 @@ From source, until it's on the Chrome Web Store:
 | Gemini | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) | Free tier |
 | OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | Paid |
 | Anthropic | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) | Paid |
-| Ollama | none | Runs on your computer; Settings shows the setup commands for your OS |
 
 ## Privacy
 

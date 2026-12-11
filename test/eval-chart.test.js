@@ -7,9 +7,9 @@ const scores = (o = {}) => ({
   fileRecall: { hit: 2, total: 2 }, symbolRecall: { hit: 1, total: 2, missing: ["x"] }, unknownNames: [], wrongFile: [],
   grounded: { inContext: 3, total: 3 }, mentions: { hit: 1, total: 2, missing: ["y"] }, claims: [], topicLeak: null, abstains: false, pass: true, ...o,
 });
-const result = (id, o = {}) => ({ id, repo: "requests", type: "cross-file", set: "tune", seed: 42, answer: "ANSWER TEXT " + id, contextChars: 1000,
+const result = (id, o = {}) => ({ id, repo: "requests", type: "cross-file", set: "tune", seed: null, answer: "ANSWER TEXT " + id, contextChars: 1000,
   truncation: { truncated: false, signals: {} }, stats: { done: true }, scores: scores(), ...o });
-const setup = { ollamaVersion: "0.17.4", model: "llama3.1:8b", digest: "abcdef123456789", env: {}, temperature: 0, seeds: [42] };
+const setup = { provider: "gemini", model: "gemini-3.5-flash-lite", temperature: "production", oracle: false };
 const run = (results, o = {}) => ({ setup, args: { set: "tune" }, date: "2026-12-01T10:00:00.000Z", results, ...o });
 
 test("a report draws every question type as counts, with a table view", () => {
@@ -26,7 +26,7 @@ test("a report draws every question type as counts, with a table view", () => {
   assert.match(html, />3\/4</);          // file recall summed over the type
   assert.match(html, /<table/);          // the table view
   assert.doesNotMatch(html, /%/);        // counts, never percentages
-  assert.match(html, /llama3\.1:8b/);    // the setup is named
+  assert.match(html, /gemini gemini-3\.5-flash-lite · temperature production/); // the setup is named
 });
 
 test("a report never includes answer text (holdout or not)", () => {

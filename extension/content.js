@@ -204,6 +204,13 @@ function startGuide() {
   setInterval(check, 1000);
 }
 
+// A real reload of the page (not GitHub's in-page navigation, which never reruns this script):
+// the side panel re-checks what it shows. Sent whether or not the guide card is switched on.
+function notifyIfReloaded() {
+  if (performance.getEntriesByType?.("navigation")[0]?.type === "reload") chrome.runtime.sendMessage({ type: "page-reloaded" }).catch(() => {});
+}
+
 if (typeof chrome !== "undefined" && chrome.runtime?.id && typeof location !== "undefined" && location.host === "github.com") {
+  notifyIfReloaded();
   startGuide();
 }

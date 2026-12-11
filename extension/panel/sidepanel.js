@@ -1,10 +1,7 @@
 // ── State ────────────────────────────────────────────────────────────────────
 let currentRepo = null;
-let aiProvider = "groq";   // "groq" | "gemini" | "ollama" | "openai" | "anthropic"
+let aiProvider = "groq";   // "groq" | "gemini" | "openai" | "anthropic"
 let aiApiKey = "";          // API key for cloud providers
-// The local model when none is chosen: free, 128k-token context, runs on most laptops
-const DEFAULT_OLLAMA_MODEL = "llama3.1:8b";
-let ollamaModel = DEFAULT_OLLAMA_MODEL;
 let chatMessages = []; // [{role:"user"|"bot", text:"...", error?:true}]
 let panelWindowId = null; // the browser window this side panel belongs to
 
@@ -20,9 +17,9 @@ const MODEL_CHOICES = {
     { id: "llama-3.1-8b-instant", label: "Llama 3.1 8B", note: "Fastest; weakest answers." },
   ],
   gemini: [
-    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", note: "Fast, with a generous free tier and the largest context budget here." },
-    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", note: "Stronger answers; much lower free-tier limits." },
-    { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite", note: "Fastest and cheapest; weaker answers." },
+    { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", note: "Fast, with the most generous free tier. The model Repolyze is tested on." },
+    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", note: "Stronger answers; the free tier allows only a few questions a day." },
+    { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite", note: "Older and cheaper; weaker answers." },
   ],
   openai: [
     { id: "gpt-4o-mini", label: "GPT-4o mini", note: "Cheap and fast." },
@@ -31,24 +28,27 @@ const MODEL_CHOICES = {
     { id: "gpt-5-mini", label: "GPT-5 mini", note: "Newer and stronger; slower to start answering." },
   ],
   anthropic: [
-    { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5", note: "Fast and cheap." },
-    { id: "claude-sonnet-5", label: "Claude Sonnet 5", note: "Stronger answers; costs more." },
+    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "Fast and the cheapest." },
+    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Stronger answers; costs more." },
     { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "The strongest; costs the most." },
-  ],
-  ollama: [
-    { id: "llama3.1:8b", label: "Llama 3.1 8B", note: "128k-token context; runs on most laptops (~5 GB)." },
-    { id: "qwen2.5-coder:7b", label: "Qwen2.5 Coder 7B", note: "Tuned for code; ~5 GB." },
-    { id: "gemma3:12b", label: "Gemma 3 12B", note: "128k-token context; needs ~10 GB of memory." },
-    { id: "gpt-oss:20b", label: "GPT-OSS 20B", note: "128k-token context, strong reasoning; needs ~16 GB of memory." },
-    { id: "llama3.2", label: "Llama 3.2 3B", note: "Small and fast, but often ignores instructions like citing lines." },
   ],
 };
 const MODELS = Object.fromEntries(Object.entries(MODEL_CHOICES).map(([p, list]) => [p, list[0].id]));
 let aiModels = {}; // provider → the model chosen in Settings (unset → the default)
 
+// Which provider a key clearly belongs to, from its prefix, or null when it can't tell.
+// Used only to catch a key pasted under the wrong provider: an unknown format is let
+// through, and the provider's own "invalid key" reply covers a bad one.
+function keyProviderOf(key) {
+  if (key.startsWith("sk-ant-")) return "anthropic";
+  if (key.startsWith("gsk_")) return "groq";
+  if (key.startsWith("AIza")) return "gemini";
+  if (key.startsWith("sk-")) return "openai";
+  return null;
+}
+
 // The model in use for a provider
 function modelFor(provider = aiProvider) {
-  if (provider === "ollama") return ollamaModel || DEFAULT_OLLAMA_MODEL;
   return aiModels[provider] || MODELS[provider];
 }
 
@@ -156,31 +156,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (e.target.closest?.(".chat-focus-clear")) setChatFocus(null);
   });
 
-  // Load saved settings — also migrate legacy geminiApiKey → aiApiKey
-  const stored = await chrome.storage.local.get(["githubToken", "githubUser", "aiProvider", "aiApiKey", "aiModels", "ollamaModel", "ollamaDefaultMoved", "geminiApiKey"]);
-  githubToken  = await retireGitHubAppToken(stored.githubToken || "");
+  // Load saved settings
+  await retireUnknownProvider();
+  const stored = await chrome.storage.local.get(["githubToken", "githubUser", "aiProvider", "aiApiKey", "aiModels"]);
+  githubToken  = stored.githubToken || "";
   githubUser   = githubToken ? stored.githubUser || null : null;
   aiProvider   = stored.aiProvider   || "groq";
   aiApiKey     = stored.aiApiKey     || "";
-  ollamaModel  = stored.ollamaModel  || DEFAULT_OLLAMA_MODEL;
   aiModels     = stored.aiModels     || {};
-  // The old default (llama3.2, 3B) was too small to follow citation rules; move
-  // anyone still on it to the new default, once (choosing it again later sticks)
-  if (stored.ollamaModel === "llama3.2" && !stored.ollamaDefaultMoved) {
-    ollamaModel = DEFAULT_OLLAMA_MODEL;
-    await chrome.storage.local.set({ ollamaModel, ollamaDefaultMoved: true });
-  }
-
-  // One-time migration: if old Gemini key exists but new key doesn't, adopt it
-  if (!aiApiKey && stored.geminiApiKey) {
-    aiApiKey   = stored.geminiApiKey;
-    aiProvider = "gemini";
-    await chrome.storage.local.set({ aiApiKey, aiProvider });
-    await chrome.storage.local.remove(["geminiApiKey"]);
-  }
 
   initSettingsTab();
-  noteSignInMoved();
+  noteProviderRetired();
 
   document.getElementById("rate-banner-btn").addEventListener("click", signInOrGetToken);
   document.getElementById("sp-gh-card").addEventListener("click", handleGitHubCardClick);
@@ -196,7 +182,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   refreshRateLimit();
   loadAccountAndStack();
 
-  if (aiProvider !== "ollama" && !aiApiKey) {
+  if (!aiApiKey) {
     document.querySelector('.tab-btn[data-tab="settings"]')?.click();
   }
 
@@ -208,6 +194,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (changeInfo.url && tab.active && tab.windowId === panelWindowId) {
       handleRepoRefresh(changeInfo.url);
     }
+  });
+
+  // The user refreshed the GitHub page in this window's active tab (content.js tells real reloads apart)
+  chrome.runtime?.onMessage?.addListener((msg, sender) => {
+    if (msg?.type === "page-reloaded" && sender.tab?.active && sender.tab.windowId === panelWindowId) refreshFromPage();
   });
 
   chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
@@ -401,6 +392,7 @@ function hideNotRepoMessage() {
 async function updateRepoInfo() {
   if (!currentRepo) return;
   const { owner, repo } = currentRepo;
+  renderRateLimit(); // the banner's "copy saved … ago" is per repo
   document.getElementById("repo-name").innerHTML =
     `<span class="repo-owner">${escapeHtml(owner)} / </span>${escapeHtml(repo)}`;
   document.getElementById("repo-description").textContent = "";
@@ -469,6 +461,20 @@ function reloadCurrentRepo() {
   loadTabData(lastContentTab);
 }
 
+// The user refreshed the GitHub page: show what's there now. Everything the panel holds for the
+// repo is dropped (the map stays: it's keyed by the tree's SHA and re-checked with it) and what's
+// visible reloads; each GitHub copy is re-checked once with its ETag, so unchanged ones cost nothing.
+function refreshFromPage() {
+  if (!currentRepo || !onRepoPage) return;
+  ghFreshAfter = Date.now();
+  const key = repoKey();
+  const { map } = cacheFor(key);
+  repoCache[key] = map ? { map } : {};
+  reloadCurrentRepo();
+  if (activeBrief) showIssueBrief(activeBrief.number, { auto: activeBrief.auto, refresh: true });
+  if (activePrBrief) showPrBrief(activePrBrief.number, { auto: activePrBrief.auto });
+}
+
 async function refreshRateLimit() {
   try {
     const { valid, core } = await checkRateLimit();
@@ -500,6 +506,10 @@ function renderRateLimit() {
     ? "GitHub API requests left this hour"
     : `GitHub API requests left this hour — click to ${signInAvailable() ? "sign in" : "add a token"} for 5,000/hour`;
 
+  // Saved copies shown in place of live answers, oldest first: say how old
+  const staleAt = currentRepo ? staleSince(repoKey()) : null;
+  const staleNote = staleAt ? `Showing a copy saved ${timeAgo(staleAt)}` : "";
+
   const banner = document.getElementById("rate-banner");
   let title = "", sub = "", action = "";
   if (badToken) {
@@ -509,8 +519,13 @@ function renderRateLimit() {
   } else if (limited) {
     const mins = Math.max(1, Math.ceil((ghState.resetAt - Date.now()) / 60000));
     title = "GitHub's hourly limit is used up";
-    sub = `Back at ${formatTime(ghState.resetAt)} (${mins} min)` + (githubToken ? "" : ` · ${fix.toLowerCase()} gives 5,000/hour`);
+    sub = [staleNote, `Back at ${formatTime(ghState.resetAt)} (${mins} min)`].filter(Boolean).join(" · ")
+      + (githubToken ? "" : ` · ${fix.toLowerCase()} gives 5,000/hour`);
     action = githubToken ? "" : signInAvailable() ? "Sign in" : "Get token";
+  } else if (staleNote) {
+    // The hourly quota is fine, but a search came from a saved copy (search has its own limit)
+    title = staleNote;
+    sub = "GitHub's search limit was used up when it loaded";
   } else if (low && !githubToken) {
     title = `${remaining} GitHub request${remaining === 1 ? "" : "s"} left this hour`;
     sub = `${fix} gives 5,000/hour`;
@@ -628,6 +643,13 @@ function repoIdentityHtml(data) {
           ${data.archived ? `<span class="chip chip-closed">Archived</span>` : ""}
         </div>
       </div>
+      <button type="button" id="map-open" class="repo-map-open" title="Open the repo map: where it starts and what loads what">
+        <span class="repo-map-open-icon">${icon("layers")}</span>
+        <span class="repo-map-open-text">
+          <span class="repo-map-open-title">How it runs ↗</span>
+          <span class="repo-map-open-sub" id="map-open-sub">${escapeHtml(mapButtonSub(currentRepo ? cacheFor(repoKey()).map : null))}</span>
+        </span>
+      </button>
     </div>
     ${homepage ? `<a class="repo-homepage" href="${escapeHtml(homepage)}" target="_blank">${icon("arrow-right", "icon-sm")}${escapeHtml(homepage.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, ""))}</a>` : ""}
     ${topics.length ? `<div class="issue-labels">${topics.map(t => `<span class="chip">${escapeHtml(t)}</span>`).join("")}</div>` : ""}`;
@@ -973,65 +995,29 @@ async function detectTools() {
   const cacheKey = repoKey(repo);
   if (repoCache[cacheKey]?.tools !== undefined) return repoCache[cacheKey].tools;
 
-  const tools = new Map(); // name → { emoji, category }
+  const tools = new Map(); // name → category, in the order found
 
-  const TOOL_DEFS = {
-    "Docker":          { emoji: "🐳", category: "Containers" },
-    "Docker Compose":  { emoji: "🐳", category: "Containers" },
-    "Kubernetes":      { emoji: "☸️",  category: "Containers" },
-    "GitHub Actions":  { emoji: "⚙️",  category: "CI/CD" },
-    "CircleCI":        { emoji: "◎",  category: "CI/CD" },
-    "Travis CI":       { emoji: "🔧", category: "CI/CD" },
-    "Jenkins":         { emoji: "🔧", category: "CI/CD" },
-    "AppVeyor":        { emoji: "🔧", category: "CI/CD" },
-    "Azure Pipelines": { emoji: "☁️",  category: "CI/CD" },
-    "Terraform":       { emoji: "🏗️",  category: "Infrastructure" },
-    "Ansible":         { emoji: "🔩", category: "Infrastructure" },
-    "Nginx":           { emoji: "🌐", category: "Infrastructure" },
-    "AWS":             { emoji: "☁️",  category: "Cloud" },
-    "Azure":           { emoji: "☁️",  category: "Cloud" },
-    "GCP":             { emoji: "☁️",  category: "Cloud" },
-    "Firebase":        { emoji: "🔥", category: "Cloud" },
-    "Netlify":         { emoji: "🚀", category: "Deployment" },
-    "Vercel":          { emoji: "▲",  category: "Deployment" },
-    "Heroku":          { emoji: "💜", category: "Deployment" },
-    "Serverless":      { emoji: "⚡", category: "Deployment" },
-    "PostgreSQL":      { emoji: "🐘", category: "Database" },
-    "MySQL":           { emoji: "🗄️",  category: "Database" },
-    "MongoDB":         { emoji: "🍃", category: "Database" },
-    "Redis":           { emoji: "🔴", category: "Database" },
-    "SQLite":          { emoji: "🗄️",  category: "Database" },
-    "Prisma":          { emoji: "◆",  category: "Database" },
-    "Sequelize":       { emoji: "◆",  category: "Database" },
-    "TypeORM":         { emoji: "◆",  category: "Database" },
-    "Kafka":           { emoji: "📨", category: "Messaging" },
-    "RabbitMQ":        { emoji: "🐰", category: "Messaging" },
-    "GraphQL":         { emoji: "◈",  category: "API" },
-    "gRPC":            { emoji: "⚡", category: "API" },
-    "Stripe":          { emoji: "💳", category: "Services" },
-    "Twilio":          { emoji: "📱", category: "Services" },
-    "SendGrid":        { emoji: "📧", category: "Services" },
-    "Sentry":          { emoji: "🔍", category: "Monitoring" },
-    "Datadog":         { emoji: "🐕", category: "Monitoring" },
-    "Prometheus":      { emoji: "🔥", category: "Monitoring" },
-    "Grafana":         { emoji: "📊", category: "Monitoring" },
-    "Webpack":         { emoji: "📦", category: "Build" },
-    "Vite":            { emoji: "⚡", category: "Build" },
-    "Jest":            { emoji: "🃏", category: "Testing" },
-    "Mocha":           { emoji: "☕", category: "Testing" },
-    "Cypress":         { emoji: "🌲", category: "Testing" },
-    "Playwright":      { emoji: "🎭", category: "Testing" },
-    "Pytest":          { emoji: "🧪", category: "Testing" },
-    "Celery":          { emoji: "🌿", category: "Background Jobs" },
-    "TensorFlow":      { emoji: "🤖", category: "ML/AI" },
-    "PyTorch":         { emoji: "🔥", category: "ML/AI" },
-    "scikit-learn":    { emoji: "🔬", category: "ML/AI" },
-    "Pandas":          { emoji: "🐼", category: "Data" },
-    "NumPy":           { emoji: "🔢", category: "Data" },
+  const TOOL_CATEGORIES = {
+    "Containers":      ["Docker", "Docker Compose", "Kubernetes"],
+    "CI/CD":           ["GitHub Actions", "CircleCI", "Travis CI", "Jenkins", "AppVeyor", "Azure Pipelines"],
+    "Infrastructure":  ["Terraform", "Ansible", "Nginx"],
+    "Cloud":           ["AWS", "Azure", "GCP", "Firebase"],
+    "Deployment":      ["Netlify", "Vercel", "Heroku", "Serverless"],
+    "Database":        ["PostgreSQL", "MySQL", "MongoDB", "Redis", "SQLite", "Prisma", "Sequelize", "TypeORM"],
+    "Messaging":       ["Kafka", "RabbitMQ"],
+    "API":             ["GraphQL", "gRPC"],
+    "Services":        ["Stripe", "Twilio", "SendGrid"],
+    "Monitoring":      ["Sentry", "Datadog", "Prometheus", "Grafana"],
+    "Build":           ["Webpack", "Vite"],
+    "Testing":         ["Jest", "Mocha", "Cypress", "Playwright", "Pytest"],
+    "Background Jobs": ["Celery"],
+    "ML/AI":           ["TensorFlow", "PyTorch", "scikit-learn"],
+    "Data":            ["Pandas", "NumPy"],
   };
+  const categoryOf = Object.fromEntries(Object.entries(TOOL_CATEGORIES).flatMap(([cat, names]) => names.map(n => [n, cat])));
 
   function add(name) {
-    if (TOOL_DEFS[name] && !tools.has(name)) tools.set(name, TOOL_DEFS[name]);
+    if (categoryOf[name] && !tools.has(name)) tools.set(name, categoryOf[name]);
   }
 
   // The file tree (one API call, shared with chat) replaces per-directory
@@ -1152,7 +1138,7 @@ async function detectTools() {
     } catch {}
   }
 
-  const result = Array.from(tools.entries()).map(([name, meta]) => ({ name, ...meta }));
+  const result = Array.from(tools.entries()).map(([name, category]) => ({ name, category }));
   cacheFor(cacheKey).tools = result;
   return result;
 }
@@ -1280,12 +1266,8 @@ async function fetchRepoTab() {
   const health = repoCache[cacheKey]?.health
     ? (renderHealthCard(repoCache[cacheKey].health), true)
     : fetchRepoHealth();
-  // The map has its own error state: a failure there never marks the Repo tab failed
-  const [ok] = await Promise.all([
-    Promise.all([health, fetchTechStack(), fetchMaintainers()]).then(r => r.every(Boolean)),
-    fetchRepoMap(),
-  ]);
-  return ok;
+  prefetchRepoMap(); // in the background; a map failure never marks the Repo tab failed
+  return Promise.all([health, fetchTechStack(), fetchMaintainers()]).then(r => r.every(Boolean));
 }
 
 async function fetchRepoHealth() {
@@ -1504,7 +1486,6 @@ async function handleChat({ files = null } = {}) {
     }, { system, signal: controller.signal });
     finish();
   } catch (err) {
-    const ollamaErr = err.message === "OLLAMA_NOT_RUNNING" || err.message === "OLLAMA_CORS";
     if (controller.signal.aborted && !fullReply) {
       // Stopped before a word arrived: the question goes back in the box
       messages.pop();
@@ -1518,14 +1499,6 @@ async function handleChat({ files = null } = {}) {
     } else if (controller.signal.aborted || fullReply) {
       // Stopped, or cut off mid-stream: keep what arrived so turns stay paired
       finish(controller.signal.aborted ? "stopped" : "cut off");
-    } else if (ollamaErr) {
-      // Errors happen before streaming starts — clean up and show guide
-      messages.pop();
-      if (!isStale()) {
-        const userWraps = chatHistEl.querySelectorAll(".msg-wrap-user");
-        userWraps[userWraps.length - 1]?.remove(); // remove user bubble
-        showOllamaGuide(err.message, query);
-      }
     } else {
       // Error before first token — an error bubble with Try again
       const errText = err.rateLimited ? err.message : `Error: ${err.message}`;
@@ -1672,7 +1645,7 @@ function linkifyCitations(html, repo, ref, sources) {
   const list = sources || [];
   if (!list.length) return html;
   const linked = html.replace(/<code>([^<\s]+?)(?::(\d+)(?:[-–](\d+))?)?<\/code>/g, (m, rawPath, start, end) => {
-    const path = resolveCitedPath(rawPath, list);
+    const path = resolveCitedPath(rawPath, list, start && +start);
     if (!path) {
       return start && /[./]/.test(rawPath) && !/^https?:/.test(rawPath)
         ? `<span class="cite-unread" title="This file wasn't read for this answer — check it before relying on it">${m}</span>`
@@ -1930,7 +1903,7 @@ async function clearChat() {
 // ── Chat starter suggestions ──────────────────────────────────────────────────
 // Shows clickable prompt chips when the chat history is empty.
 // Clicking one fills the input and auto-sends, removing the starters.
-const PROVIDER_NAMES = { groq: "Groq", gemini: "Gemini", ollama: "Ollama", openai: "OpenAI", anthropic: "Anthropic" };
+const PROVIDER_NAMES = { groq: "Groq", gemini: "Gemini", openai: "OpenAI", anthropic: "Anthropic" };
 
 // The Ask header: which model answers (click to change), and Clear when there's something to clear
 function renderChatHeader() {
@@ -1992,40 +1965,25 @@ async function onStarterClick(e) {
   handleChat();
 }
 
-// Ollama isn't running (or is blocking the extension): the steps to fix it for
-// the model in use, from ollama.js, with the user's message kept for a retry
-function showOllamaGuide(reason, retryQuery) {
-  const isCors = reason === "OLLAMA_CORS";
-  const history = document.getElementById("chat-history");
-  const model = modelFor("ollama");
-  // Not running → download the model (if needed) and start it; blocking → only restart it
-  const steps = isCors ? ["serve"] : ["pull", "serve"];
+// Settings left by a provider that has since been removed
+const RETIRED_SETTINGS = ["ollamaModel", "ollamaDefaultMoved", "ollamaRetired"];
 
-  const card = document.createElement("div");
-  card.className = "ollama-guide msg-entering";
-  const draw = (os) => {
-    card.innerHTML = `
-      <div class="ollama-guide-header">${icon("alert")}${isCors ? "Ollama is blocking the extension" : "Ollama isn't running"}</div>
-      <p class="ollama-guide-desc">${isCors
-        ? "Quit it, then start it again allowing Chrome extensions:"
-        : `Run these in a terminal, then Send again:`}</p>
-      ${ollamaSetupHtml({ model, os, steps })}
-      ${!isCors ? `<p class="ollama-guide-link">Not installed? <a href="https://ollama.com" target="_blank">ollama.com</a></p>` : ""}
-      <p class="ollama-guide-ready">Your message is kept below.</p>`;
-  };
-  draw(detectOS());
-  card.addEventListener("click", (e) => handleOllamaSetupClick(e, draw));
+// A saved provider that no longer exists moves to the default one (with no key,
+// since its key wouldn't work there) and Settings says so, once
+async function retireUnknownProvider() {
+  const { aiProvider: saved } = await chrome.storage.local.get(["aiProvider"]);
+  await chrome.storage.local.remove(RETIRED_SETTINGS);
+  if (!saved || PROVIDER_API[saved]) return false;
+  await chrome.storage.local.set({ aiProvider: "groq", aiApiKey: "", providerRetired: true });
+  return true;
+}
 
-  history.appendChild(card);
-  history.scrollTop = history.scrollHeight;
-
-  // Restore the user's message to the input so they can just press Send
-  if (retryQuery) {
-    const input = document.getElementById("chat-input");
-    input.value = retryQuery;
-    autosizeChatInput();
-    input.focus();
-  }
+async function noteProviderRetired() {
+  const { providerRetired } = await chrome.storage.local.get(["providerRetired"]);
+  if (!providerRetired) return;
+  await chrome.storage.local.remove(["providerRetired"]);
+  document.querySelector('.tab-btn[data-tab="settings"]')?.click();
+  showSpStatus("sp-status", "Your saved AI provider is no longer supported. Choose a provider and add its key.", true, 0);
 }
 
 async function loadChatHistory() {
@@ -2073,17 +2031,16 @@ async function saveChatHistory(repo = currentRepo, messages = chatMessages) {
 // ── Settings tab ──────────────────────────────────────────────────────────────
 function initSettingsTab() {
   const PROVIDER_LABELS = {
-    groq: "Groq API Key", gemini: "Gemini API Key", ollama: null,
+    groq: "Groq API Key", gemini: "Gemini API Key",
     openai: "OpenAI API Key", anthropic: "Anthropic API Key",
   };
   const PROVIDER_PLACEHOLDERS = {
-    groq: "gsk_...", gemini: "AIzaSy...", ollama: "",
+    groq: "gsk_...", gemini: "Paste your Gemini key",
     openai: "sk-...", anthropic: "sk-ant-...",
   };
   const PROVIDER_HELP = {
     groq:      'Free key at <a href="https://console.groq.com/keys" target="_blank">console.groq.com</a>. Free-tier limits differ per model.',
     gemini:    'Free key at <a href="https://aistudio.google.com/app/apikey" target="_blank">aistudio.google.com</a>. Free-tier limits differ per model.',
-    ollama:    'Download at <a href="https://ollama.com" target="_blank">ollama.com</a>. Runs on your machine; nothing leaves it.',
     openai:    'Key at <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>. Paid per use.',
     anthropic: 'Key at <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com</a>. Paid per use.',
   };
@@ -2094,21 +2051,16 @@ function initSettingsTab() {
     document.querySelectorAll(".sp-pill").forEach(p =>
       p.classList.toggle("active", p.dataset.provider === provider)
     );
-    const isOllama = provider === "ollama";
-    document.getElementById("sp-key-section").style.display    = isOllama ? "none"  : "block";
-    document.getElementById("sp-ollama-section").style.display = isOllama ? "block" : "none";
-    if (!isOllama) {
-      document.getElementById("sp-key-label").textContent = PROVIDER_LABELS[provider] || "API Key";
-      const keyInput = document.getElementById("sp-api-key");
-      if (clearKey) {
-        keyInput.value = "";
-        keyInput.placeholder = PROVIDER_PLACEHOLDERS[provider] || "";
-      } else if (!keyInput.value) {
-        keyInput.placeholder = PROVIDER_PLACEHOLDERS[provider] || "";
-      }
+    document.getElementById("sp-key-label").textContent = PROVIDER_LABELS[provider] || "API Key";
+    const keyInput = document.getElementById("sp-api-key");
+    if (clearKey) {
+      keyInput.value = "";
+      keyInput.placeholder = PROVIDER_PLACEHOLDERS[provider] || "";
+    } else if (!keyInput.value) {
+      keyInput.placeholder = PROVIDER_PLACEHOLDERS[provider] || "";
     }
     // The saved key belongs to the provider in use: offer to delete it there
-    document.getElementById("sp-delete-key-btn").hidden = isOllama || !aiApiKey || provider !== aiProvider;
+    document.getElementById("sp-delete-key-btn").hidden = !aiApiKey || provider !== aiProvider;
     document.getElementById("sp-help-links").innerHTML = PROVIDER_HELP[provider] || "";
     renderModelPicker(provider);
   }
@@ -2127,21 +2079,12 @@ function initSettingsTab() {
     custom.value = known ? "" : current;
     custom.hidden = known;
     showModelNote(provider);
-    renderOllamaSetup(provider);
-  }
-
-  // Ollama only: install / download / start commands for the model picked above
-  let setupOS = detectOS();
-  function renderOllamaSetup(provider, os = setupOS) {
-    setupOS = os;
-    const el = document.getElementById("sp-ollama-setup");
-    el.innerHTML = provider === "ollama" ? ollamaSetupHtml({ model: pickedModel("ollama"), os, steps: ["install", "pull", "serve", "list"] }) : "";
   }
 
   function showModelNote(provider) {
     const value = document.getElementById("sp-model").value;
     const note = value === "__other"
-      ? `Any ${provider === "ollama" ? "Ollama model name (it downloads on first use)" : "model ID your key can use"}.`
+      ? "Any model ID your key can use."
       : MODEL_CHOICES[provider]?.find(m => m.id === value)?.note || "";
     document.getElementById("sp-model-note").textContent = note;
   }
@@ -2150,24 +2093,15 @@ function initSettingsTab() {
   function pickedModel(provider) {
     const value = document.getElementById("sp-model").value;
     const model = value === "__other" ? document.getElementById("sp-model-custom").value.trim() : value;
-    return model || (provider === "ollama" ? DEFAULT_OLLAMA_MODEL : MODELS[provider]);
+    return model || MODELS[provider];
   }
-
-  // Expected key prefixes for each provider — used for instant format validation
-  const KEY_PREFIXES = {
-    groq:      "gsk_",
-    gemini:    "AIza",
-    openai:    "sk-",
-    anthropic: "sk-ant-",
-  };
 
   function refreshBadge() {
     const badge  = document.getElementById("sp-active-badge");
     const banner = document.getElementById("sp-quickstart-banner");
-    const names  = { groq: "Groq", gemini: "Gemini", ollama: "Ollama", openai: "OpenAI", anthropic: "Anthropic" };
-    const configured = aiProvider === "ollama" || !!aiApiKey;
+    const configured = !!aiApiKey;
     badge.textContent = configured
-      ? `Active: ${names[aiProvider] || aiProvider} — ${modelLabel(aiProvider)}`
+      ? `Active: ${PROVIDER_NAMES[aiProvider] || aiProvider} — ${modelLabel(aiProvider)}`
       : "Not configured — choose a provider";
     badge.classList.toggle("is-ok", configured);
     badge.classList.toggle("is-warn", !configured);
@@ -2175,6 +2109,7 @@ function initSettingsTab() {
     // Quick Start banner: show only when nothing is configured
     if (banner) banner.style.display = configured ? "none" : "flex";
     renderChatHeader();
+    renderChatStarters(); // an empty Ask tab swaps "Set up an AI provider" for its starters (and back)
   }
 
   // Initialise UI from current globals
@@ -2197,10 +2132,7 @@ function initSettingsTab() {
     custom.hidden = e.target.value !== "__other";
     if (!custom.hidden) custom.focus();
     showModelNote(settingsProvider);
-    renderOllamaSetup(settingsProvider);
   });
-  document.getElementById("sp-model-custom").addEventListener("input", () => renderOllamaSetup(settingsProvider));
-  document.getElementById("sp-ollama-setup").addEventListener("click", (e) => handleOllamaSetupClick(e, (os) => renderOllamaSetup(settingsProvider, os)));
 
   // Provider pill clicks
   document.querySelectorAll(".sp-pill").forEach(pill => {
@@ -2224,12 +2156,7 @@ function initSettingsTab() {
   document.getElementById("sp-save-btn").addEventListener("click", async () => {
     const toSave = { aiProvider: settingsProvider };
     const model = pickedModel(settingsProvider);
-    if (settingsProvider === "ollama") {
-      toSave.ollamaModel = model;
-      toSave.aiApiKey    = "";
-      ollamaModel = model;
-      aiApiKey    = "";
-    } else {
+    {
       aiModels = { ...aiModels, [settingsProvider]: model };
       toSave.aiModels = aiModels;
       // Same provider, key left blank → keep the saved key (e.g. only the model changed)
@@ -2237,12 +2164,12 @@ function initSettingsTab() {
       const key = typed || (settingsProvider === aiProvider ? aiApiKey : "");
       if (!key) { showSpStatus("sp-status", "Enter an API key.", true); return; }
 
-      // Validate key format before saving — catches the most common mistake
-      // (wrong provider selected, partial copy, etc.)
-      const expectedPrefix = KEY_PREFIXES[settingsProvider];
-      if (expectedPrefix && !key.startsWith(expectedPrefix)) {
+      // Catch the common mistake — another provider's key under this one — without
+      // rejecting keys in a format we don't know (providers change formats; Gemini did).
+      const keyOf = keyProviderOf(key);
+      if (keyOf && keyOf !== settingsProvider) {
         showSpStatus("sp-status",
-          `${settingsProvider} keys start with "${expectedPrefix}" — check you copied the full key`,
+          `That looks like a ${PROVIDER_API[keyOf].name} key — pick ${PROVIDER_API[keyOf].name} above, or paste your ${PROVIDER_API[settingsProvider]?.name || settingsProvider} key`,
           true);
         return;
       }
@@ -2304,14 +2231,13 @@ function initSettingsTab() {
     showSpStatus("sp-gh-status", "Token deleted from this browser. To revoke it too, delete it on GitHub → Settings → Developer settings.", false, 6000);
   });
 
-  // Settings saved from the standalone options page must reach an open panel
+  // Settings saved in another window's panel must reach this one
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes.aiProvider)  aiProvider  = changes.aiProvider.newValue  || "groq";
     if (changes.aiApiKey)    aiApiKey    = changes.aiApiKey.newValue    || "";
-    if (changes.ollamaModel) ollamaModel = changes.ollamaModel.newValue || DEFAULT_OLLAMA_MODEL;
     if (changes.aiModels) aiModels = changes.aiModels.newValue || {};
-    // A token saved elsewhere (options page) without its account → no stale name
+    // A token saved elsewhere without its account → no stale name
     if (changes.githubUser) githubUser = changes.githubUser.newValue || null;
     else if (changes.githubToken) githubUser = null;
     if (changes.githubToken && (changes.githubToken.newValue || "") !== githubToken) {
@@ -2320,7 +2246,7 @@ function initSettingsTab() {
       onGitHubTokenChanged();
     }
     if (changes.githubToken || changes.githubUser) renderGitHubAccount();
-    if (changes.aiProvider || changes.aiApiKey || changes.ollamaModel || changes.aiModels) {
+    if (changes.aiProvider || changes.aiApiKey || changes.aiModels) {
       settingsProvider = aiProvider;
       updateSettingsUI(aiProvider);
       document.getElementById("sp-api-key").placeholder =
@@ -2356,54 +2282,6 @@ function showSpStatus(elementId, msg, isError = false, ms = 3000) {
   if (ms) el._timer = setTimeout(() => { el.textContent = ""; }, ms);
 }
 
-// ── Ollama model pull ─────────────────────────────────────────────────────────
-// Streams POST /api/pull and reports progress in the typing indicator.
-async function pullOllamaModel(model) {
-  const setStatus = (text) => {
-    const el = document.getElementById("typing-status");
-    if (el) el.textContent = text;
-  };
-
-  setStatus(`Downloading ${model}… (first time only)`);
-
-  let pullResponse;
-  try {
-    pullResponse = await fetch("http://localhost:11434/api/pull", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: model, stream: true })
-    });
-  } catch {
-    throw new Error(`Ollama is not running. Start it with: ${ollamaSteps(modelFor("ollama")).serve.cmd}`);
-  }
-  if (!pullResponse.ok) throw new Error(`Ollama: could not pull model "${model}".`);
-
-  const reader = pullResponse.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split("\n");
-    buf = lines.pop();
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      try {
-        const evt = JSON.parse(line);
-        if (evt.status === "success") { setStatus("Generating response…"); return; }
-        if (evt.total && evt.completed) {
-          const pct = Math.round((evt.completed / evt.total) * 100);
-          setStatus(`Downloading ${model}… ${pct}%`);
-        } else if (evt.status) {
-          setStatus(`${evt.status}…`);
-        }
-      } catch { /* malformed chunk */ }
-    }
-  }
-}
-
 // ── AI Streaming ──────────────────────────────────────────────────────────────
 // callAIStreaming mirrors callAI but calls the streaming variant of each
 // provider. `onChunk(cumulativeText)` is called after every received token so
@@ -2411,18 +2289,90 @@ async function pullOllamaModel(model) {
 
 // `opts.system` carries the instructions (kept apart from repo data, where each
 // provider supports it); `opts.temperature` defaults low for grounded answers.
+// Each provider: where to send, its headers, which status means a bad key, and
+// how to pull the new text out of one streamed `data:` event.
+const OPENAI_DELTA = (json) => json.choices?.[0]?.delta?.content;
+const PROVIDER_API = {
+  gemini: {
+    name: "Gemini", badKeyStatus: 400,
+    url: () => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelFor("gemini"))}:streamGenerateContent?alt=sse`,
+    headers: () => ({ "x-goog-api-key": aiApiKey }),
+    delta: (json) => (json.candidates?.[0]?.content?.parts || []).map(p => (p.thought ? "" : p.text || "")).join(""),
+    badKey: (data) => /api[ _]key/i.test(data.error?.message || ""), // Gemini answers 400 for any bad request
+  },
+  groq: {
+    name: "Groq", badKeyStatus: 401,
+    url: () => "https://api.groq.com/openai/v1/chat/completions",
+    headers: () => ({ "Authorization": `Bearer ${aiApiKey}` }),
+    delta: OPENAI_DELTA,
+  },
+  openai: {
+    name: "OpenAI", badKeyStatus: 401,
+    url: () => "https://api.openai.com/v1/chat/completions",
+    headers: () => ({ "Authorization": `Bearer ${aiApiKey}` }),
+    delta: OPENAI_DELTA,
+  },
+  anthropic: {
+    name: "Anthropic", badKeyStatus: 401,
+    url: () => "https://api.anthropic.com/v1/messages",
+    headers: () => ({ "x-api-key": aiApiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" }),
+    delta: (json) => (json.type === "content_block_delta" && json.delta?.type === "text_delta" ? json.delta.text : ""),
+  },
+};
+
+// Send the question to the chosen provider and stream the answer: onChunk gets
+// the full text so far after every piece; resolves with the whole answer.
 async function callAIStreaming(contents, onChunk, opts = {}) {
-  const o = { temperature: 0.2, ...opts };
-  if (aiProvider === "groq")      return callGroqStreaming(contents, onChunk, o);
-  if (aiProvider === "ollama")    return callOllamaStreaming(contents, onChunk, o);
-  if (aiProvider === "openai")    return callOpenAIStreaming(contents, onChunk, o);
-  if (aiProvider === "anthropic") return callAnthropicStreaming(contents, onChunk, o);
-  return callGeminiStreaming(contents, onChunk, o);
+  const provider = PROVIDER_API[aiProvider] ? aiProvider : "gemini";
+  const api = PROVIDER_API[provider];
+  let response;
+  try {
+    response = await fetch(api.url(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...api.headers() },
+      body: JSON.stringify(providerBody(provider, contents, { temperature: 0.2, ...opts })),
+      signal: opts.signal,
+    });
+  } catch {
+    throw new Error(`Could not reach ${api.name}. Check your internet connection.`);
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    if (response.status === api.badKeyStatus && (!api.badKey || api.badKey(data))) throw new Error(`${api.name}: Invalid API key. Go to Settings to update it.`);
+    if (response.status === 429) throw new Error(`${api.name}: Rate limit hit. Try again in a moment.`);
+    throw new Error(`${api.name} ${response.status}: ${data.error?.message || "Unknown error"}`);
+  }
+
+  // Server-Sent Events: lines of `data: {json}`, possibly split across reads
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "", full = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    buf += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true }); // the last event may have no newline after it
+    const lines = buf.split("\n"); buf = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const raw = line.slice(5).trim();
+      if (raw === "[DONE]") return full; // OpenAI-style end marker
+      let event;
+      try { event = JSON.parse(raw); } catch { continue; } // empty or malformed event
+      // An error sent part-way through (overloaded, cut off): say so, so a short answer isn't taken as the whole one
+      if (event?.error) throw new Error(`${api.name}: ${event.error.message || "the answer was cut off"}`);
+      const delta = api.delta(event);
+      if (delta) { full += delta; onChunk(full); }
+    }
+    if (done) break;
+  }
+  return full;
 }
 
-// Request body for each provider: instructions go in its dedicated system slot
-// and the context window is sized to what we're actually sending (Ollama's
-// default is only 2–4k tokens and it silently cuts longer prompts).
+// Request body for each provider: instructions go in its dedicated system slot.
+// Claude models that still accept a sampling temperature: Claude 3, Haiku 4.5, Sonnet 4.x, Opus 4.0–4.6
+function claudeTakesTemperature(model) {
+  return /^claude-(3|haiku-4-5|sonnet-4|opus-4(-[0-6])?(?!\d))/.test(model) && !/^claude-opus-4-[7-9]/.test(model);
+}
+
 function providerBody(provider, contents, { system, temperature = 0.2 } = {}) {
   const chat = geminiToOpenAI(contents);
   const withSystem = system ? [{ role: "system", content: system }, ...chat] : chat;
@@ -2432,227 +2382,14 @@ function providerBody(provider, contents, { system, temperature = 0.2 } = {}) {
     case "groq":
     case "openai":
       return { model: modelFor(provider), messages: withSystem, temperature, stream: true };
-    case "anthropic":
-      return { model: modelFor("anthropic"), max_tokens: 2048, ...(system ? { system } : {}), temperature, messages: chat, stream: true };
-    case "ollama": {
-      const chars = (system || "").length + chat.reduce((n, m) => n + m.content.length, 0);
-      const needed = Math.ceil(chars / 3.5) + 1536; // prompt tokens + room for the answer
-      let numCtx = 8192;
-      while (numCtx < needed && numCtx < 32768) numCtx *= 2;
-      return { model: modelFor("ollama"), messages: withSystem, stream: true, options: { temperature, num_ctx: numCtx } };
+    case "anthropic": {
+      // Current Claude models reject temperature (400); only older ones still take it.
+      // They also think before answering, so the answer needs room past that.
+      const model = modelFor("anthropic");
+      return { model, max_tokens: 4096, ...(system ? { system } : {}), ...(claudeTakesTemperature(model) ? { temperature } : {}), messages: chat, stream: true };
     }
   }
   throw new Error(`Unknown provider ${provider}`);
-}
-
-// ── Streaming: Gemini (Server-Sent Events) ────────────────────────────────────
-// Endpoint: streamGenerateContent?alt=sse
-// Each SSE event carries the DELTA text for that chunk.
-async function callGeminiStreaming(contents, onChunk, opts = {}) {
-  let response;
-  try {
-    response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelFor("gemini"))}:streamGenerateContent?alt=sse`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": aiApiKey },
-        body: JSON.stringify(providerBody("gemini", contents, opts)),
-        signal: opts.signal
-      }
-    );
-  } catch {
-    throw new Error("Could not reach Gemini. Check your internet connection.");
-  }
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    if (response.status === 400) throw new Error("Gemini: Invalid API key. Go to Settings to update it.");
-    if (response.status === 429) throw new Error("Gemini: Rate limit hit. Try again in a moment.");
-    throw new Error(`Gemini ${response.status}: ${data.error?.message || "Unknown error"}`);
-  }
-  const reader   = response.body.getReader();
-  const decoder  = new TextDecoder();
-  let buf = "", full = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split("\n"); buf = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data: ")) continue;
-      const raw = line.slice(6).trim();
-      if (!raw) continue;
-      try {
-        const json  = JSON.parse(raw);
-        const delta = json.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (delta) { full += delta; onChunk(full); }
-      } catch { /* skip malformed */ }
-    }
-  }
-  return full;
-}
-
-// ── Streaming: Groq / OpenAI (OpenAI-compatible SSE) ─────────────────────────
-// Both providers use the same SSE wire format:
-//   data: {"choices":[{"delta":{"content":"..."}}]}
-//   data: [DONE]
-async function callGroqStreaming(contents, onChunk, opts = {}) {
-  let response;
-  try {
-    response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${aiApiKey}` },
-      body: JSON.stringify(providerBody("groq", contents, opts)),
-      signal: opts.signal
-    });
-  } catch { throw new Error("Could not reach Groq. Check your internet connection."); }
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    if (response.status === 401) throw new Error("Groq: Invalid API key.");
-    if (response.status === 429) throw new Error("Groq: Rate limit hit. Try again in a moment.");
-    throw new Error(`Groq ${response.status}: ${data.error?.message || "Unknown error"}`);
-  }
-  return readOpenAISSEStream(response, onChunk);
-}
-
-async function callOpenAIStreaming(contents, onChunk, opts = {}) {
-  let response;
-  try {
-    response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${aiApiKey}` },
-      body: JSON.stringify(providerBody("openai", contents, opts)),
-      signal: opts.signal
-    });
-  } catch { throw new Error("Could not reach OpenAI. Check your internet connection."); }
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    if (response.status === 401) throw new Error("OpenAI: Invalid API key.");
-    if (response.status === 429) throw new Error("OpenAI: Rate limit hit. Try again in a moment.");
-    throw new Error(`OpenAI ${response.status}: ${data.error?.message || "Unknown error"}`);
-  }
-  return readOpenAISSEStream(response, onChunk);
-}
-
-// Shared SSE reader for Groq + OpenAI format
-async function readOpenAISSEStream(response, onChunk) {
-  const reader  = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "", full = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split("\n"); buf = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data: ")) continue;
-      const raw = line.slice(6).trim();
-      if (raw === "[DONE]") return full;
-      try {
-        const json  = JSON.parse(raw);
-        const delta = json.choices?.[0]?.delta?.content;
-        if (delta) { full += delta; onChunk(full); }
-      } catch { /* skip */ }
-    }
-  }
-  return full;
-}
-
-// ── Streaming: Anthropic (SSE with typed events) ──────────────────────────────
-// Relevant event: content_block_delta → delta.type === "text_delta" → delta.text
-async function callAnthropicStreaming(contents, onChunk, opts = {}) {
-  let response;
-  try {
-    response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": aiApiKey,
-        "anthropic-version": "2023-06-01",
-        "anthropic-dangerous-direct-browser-access": "true"
-      },
-      body: JSON.stringify(providerBody("anthropic", contents, opts)),
-      signal: opts.signal
-    });
-  } catch { throw new Error("Could not reach Anthropic. Check your internet connection."); }
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    if (response.status === 401) throw new Error("Anthropic: Invalid API key.");
-    if (response.status === 429) throw new Error("Anthropic: Rate limit hit. Try again in a moment.");
-    throw new Error(`Anthropic ${response.status}: ${data.error?.message || "Unknown error"}`);
-  }
-  const reader  = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "", full = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split("\n"); buf = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data: ")) continue;
-      const raw = line.slice(6).trim();
-      try {
-        const json = JSON.parse(raw);
-        if (json.type === "content_block_delta" && json.delta?.type === "text_delta") {
-          full += json.delta.text; onChunk(full);
-        }
-      } catch { /* skip */ }
-    }
-  }
-  return full;
-}
-
-// ── Streaming: Ollama (NDJSON, stream:true) ────────────────────────────────────
-// Wire format: newline-delimited JSON, each line: {"message":{"content":"..."},"done":false}
-// Final line has "done":true. Auto-pulls missing models via pullOllamaModel.
-async function callOllamaStreaming(contents, onChunk, opts = {}) {
-  const body = providerBody("ollama", contents, opts);
-  const model    = ollamaModel || DEFAULT_OLLAMA_MODEL;
-
-  const ollamaFetch = () => fetch("http://localhost:11434/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: opts.signal
-  });
-
-  let response;
-  try { response = await ollamaFetch(); }
-  catch { throw new Error("OLLAMA_NOT_RUNNING"); }
-
-  if (response.status === 403) throw new Error("OLLAMA_CORS");
-
-  if (response.status === 404) {
-    // Model not downloaded — stream the pull, then retry
-    await pullOllamaModel(model);
-    try { response = await ollamaFetch(); }
-    catch { throw new Error("OLLAMA_NOT_RUNNING"); }
-  }
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`Ollama ${response.status}: ${text || "Unexpected error"}`);
-  }
-
-  const reader  = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "", full = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split("\n"); buf = lines.pop();
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      try {
-        const evt = JSON.parse(line);
-        if (evt.done) return full;
-        const delta = evt.message?.content;
-        if (delta) { full += delta; onChunk(full); }
-      } catch { /* skip malformed */ }
-    }
-  }
-  return full;
 }
 
 // Convert Gemini contents format → OpenAI messages format

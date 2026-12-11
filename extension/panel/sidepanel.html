@@ -113,8 +113,6 @@
         <!-- Repo Tab: is it worth contributing to, what's it built with, who runs it -->
         <section id="repo-tab" class="tab-pane">
           <!-- Owner avatar, name, website, topics — filled in by applyRepoData() -->
-          <!-- How it runs: the hero, first on the tab, with the way onto the map -->
-          <div id="repo-map" class="card repo-map"></div>
           <div id="repo-identity" class="card repo-identity"></div>
           <div id="health-card" class="card"></div>
 
@@ -269,7 +267,6 @@
             <div class="sp-pills">
               <button class="sp-pill sp-pill-recommended" data-provider="groq">Groq <span class="pill-tag tag-free">Free</span></button>
               <button class="sp-pill" data-provider="gemini">Gemini <span class="pill-tag tag-free">Free</span></button>
-              <button class="sp-pill" data-provider="ollama">Ollama <span class="pill-tag tag-local">Local</span></button>
               <button class="sp-pill" data-provider="openai">OpenAI <span class="pill-tag">Paid</span></button>
               <button class="sp-pill" data-provider="anthropic">Anthropic <span class="pill-tag">Paid</span></button>
             </div>
@@ -283,18 +280,12 @@
               <button id="sp-delete-key-btn" class="btn btn-danger btn-xs sp-delete-key" hidden>Delete saved key</button>
             </div>
 
-            <div id="sp-ollama-section" style="display:none">
-              <div class="sp-ollama-note">No key needed: it runs on your machine.</div>
-            </div>
-
             <!-- Model: a short list per provider, or any model ID -->
             <div id="sp-model-section">
               <label class="sp-section-label" for="sp-model">Model</label>
               <select id="sp-model" class="select sp-model-select"></select>
               <input type="text" id="sp-model-custom" class="input sp-text-input" placeholder="Model ID" autocomplete="off" aria-label="Model ID" hidden>
               <p id="sp-model-note" class="sp-help-links"></p>
-              <!-- Ollama: install / download / start commands for the model above (ollama.js) -->
-              <div id="sp-ollama-setup"></div>
             </div>
 
             <button id="sp-save-btn" class="btn btn-primary btn-block">Save</button>
@@ -356,7 +347,6 @@
   <script src="../shared/guide.js"></script>
   <script src="pr-brief.js"></script>
   <script src="ask-focus.js"></script>
-  <script src="ollama.js"></script>
   <script src="auth.js"></script>
   <script src="../shared/stack.js"></script>
   <script src="../map/territory.js"></script>

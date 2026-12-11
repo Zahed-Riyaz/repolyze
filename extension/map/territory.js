@@ -1055,9 +1055,12 @@ async function saveMapRoles(key, roles) {
   await mapStore(mapStoreKey(owner, repo), graph).catch(() => {});
 }
 
-function explainMap() {
+async function explainMap() {
   const key = currentRepo && repoKey();
-  if (!key || !cacheFor(key).map) return;
+  if (!key) return;
+  // From the map tab, the panel may not have loaded this map yet: the stored one is enough
+  const graph = cacheFor(key).map || await loadRepoMap(currentRepo, { isStale: () => !isCurrentRepo(key) }).catch(() => null);
+  if (!graph?.nodes || !isCurrentRepo(key)) return;
   setChatFocus({ kind: "map", key, title: "the repo map" });
   switchTab("chat");
   const input = document.getElementById("chat-input");
@@ -1092,65 +1095,39 @@ async function drawBriefMap(repo, brief, live = () => true) {
     const paths = (groupIssueFiles(brief.fileSources || []).start || []).map(f => f.path);
     if (!el || !paths.length || !live()) return;
     const graph = cacheFor(repoKey(repo)).map;
-    const path = paths.find(p => briefChain(graph, p)) || paths[0];
+    // The issue's first file on the map: one the imports reach, else a code file (never CONTRIBUTING.md)
+    const code = paths.filter(p => !/\.(md|mdx|rst|txt|adoc)$/i.test(p));
+    const path = paths.find(p => briefChain(graph, p)) || code[0] || paths[0];
     const chain = briefChain(graph, path);
-    const base = (p) => escapeHtml(p.split("/").pop());
+    const pill = (p, cls = "") => `<code${cls ? ` class="${cls}"` : ""} title="${escapeHtml(p)}">${escapeHtml(p.split("/").pop())}</code>`;
+    const arrow = `<span class="brief-map-arrow" aria-hidden="true">→</span>`;
     const line = chain
-      ? `<span class="brief-chain">${chain.map((p, i) => i === chain.length - 1 ? `<strong>${base(p)}</strong>` : base(p)).join(" → ")}</span>`
-      : graph?.nodes ? `<span class="brief-chain">${base(path)} isn't reached from where the app starts</span>` : "";
-    el.innerHTML = `${line}<button type="button" class="btn btn-xs brief-map-open" data-file="${escapeHtml(path)}">Open on the map ↗</button>`;
+      ? `<span class="brief-chain">${chain.map((p, i) => pill(p, i === chain.length - 1 ? "is-file" : i === 0 ? "is-start" : "")).join(arrow)}</span>`
+      : graph?.nodes ? `<span class="brief-map-note">${pill(path)} isn't reached from where the app starts</span>`
+      : `<span class="brief-map-note">See where ${pill(path)} sits in the app</span>`; // map not built yet
+    el.innerHTML = `${icon("layers", "icon-sm brief-map-icon")}${line}<button type="button" class="btn btn-xs brief-map-open" data-file="${escapeHtml(path)}">Open on the map ↗</button>`;
   } catch { /* the files listed above still stand */ }
 }
 
-// ── The Repo tab card ────────────────────────────────────────────────────────
-// How the app starts in one line, and the buttons: the map itself lives in its own tab (map.html)
-let mapState = null; // { key, graph } of the card on screen
-
-// The Repo tab's hero: how it runs as a short chain of pills, and the way onto the map
-function mapCardHtml(graph) {
-  const core = rankCore(graph);
-  const steps = readingPath(graph, core);
-  // A package's front file reads as its folder (`prompts/`); the start is the reading path's
-  const start = steps[0]?.path || graph.entries[0]?.path;
-  const pill = (p, cls = "") => `<code${cls ? ` class="${cls}"` : ""}>${escapeHtml(mapShortName(p, graph))}</code>`;
-  const arrow = `<span class="map-arrow" aria-hidden="true">→</span>`;
-  const chain = start ? [`<code class="is-start">▶ ${escapeHtml(mapShortName(start, graph))}</code>`,
-    ...steps.slice(1, 4).map(st => pill(st.path)), ...(steps.length > 4 ? ["<code>…</code>"] : [])].join(` ${arrow} `) : "";
-  const parts = Math.min(MAP_PARTS_LIMIT, Object.keys(graph.parts || {}).length);
-  const facts = [steps.length > 1 && `${steps.length} files explain it`, `${graph.read} files read`,
-    parts > 1 && `${parts} main parts`, globalScripts(graph) && "scripts share one global scope"].filter(Boolean).join(" · ");
-  return `<div class="map-card-head"><h2 class="section-title">How it runs</h2></div>
-    <p class="map-card-sub">${facts}</p>
-    ${chain ? `<div class="map-chain" title="Starts in ${escapeHtml(start)}">${chain}</div>` : `<p class="map-card-line">Couldn't find where this app starts.</p>`}
-    <div class="map-card-actions">
-      <button type="button" id="map-open" class="btn btn-primary">Open the map ↗</button>
-      <button type="button" id="map-explain" class="btn">Explain it</button>
-    </div>`;
-}
-
-async function fetchRepoMap({ allowPrivate = false } = {}) {
-  const el = document.getElementById("repo-map");
+// ── The Repo tab ─────────────────────────────────────────────────────────────
+// "Open the map ↗" sits in the repo card (repoIdentityHtml). A public repo's map is built
+// in the background (raw files, no API quota) so the tab opens at once and briefs can place
+// their files; a private repo's is read only when its map tab asks (it costs requests).
+async function prefetchRepoMap() {
   const repo = currentRepo;
   const key = repoKey(repo);
-  const live = () => isCurrentRepo(key);
-  mapState = null;
-  el.innerHTML = `<div class="sk sk-line short"></div><div class="sk sk-line"></div>`;
-  try {
-    const graph = await loadRepoMap(repo, { allowPrivate, isStale: () => !live() });
-    if (!live()) return true;
-    if (graph.needsClick) {
-      el.innerHTML = `<div class="map-card-head"><h2 class="section-title">How it runs</h2></div>
-        <p class="map-card-sub">A private repo: the map reads its files with GitHub requests (about ${graph.cost}).</p>
-        <div class="map-card-actions"><button type="button" id="map-open" class="btn btn-primary">Open the map ↗</button></div>`;
-      return true;
-    }
-    mapState = { key, graph };
-    el.innerHTML = mapCardHtml(graph);
-  } catch (err) {
-    // Try again keeps this attempt's consent: an unclicked private repo still waits for its click
-    if (live()) el.innerHTML = `${errorState(err, "div")}<button type="button" id="map-retry" class="btn btn-xs"${allowPrivate ? ' data-private="1"' : ""}>${icon("refresh", "icon-sm")}Try again</button>`;
-  }
+  const graph = await loadRepoMap(repo, { isStale: () => !isCurrentRepo(key) }).catch(() => null);
+  const sub = document.getElementById("map-open-sub");
+  if (graph && sub && isCurrentRepo(key)) sub.textContent = mapButtonSub(graph);
   return true;
+}
+
+// The button's second line: where the app starts, once the map is built
+function mapButtonSub(graph) {
+  if (graph?.needsClick) return "Private repo · reads its files on click";
+  if (!graph?.nodes) return "Where it starts, what loads what";
+  const start = readingPath(graph, rankCore(graph))[0]?.path || graph.entries?.[0]?.path;
+  return [start && `Starts in ${mapShortName(start, graph)}`, `${graph.read} files`].filter(Boolean).join(" · ");
 }
 
 // The flow map lives in its own tab (map.html); one tab per repo
@@ -1200,15 +1177,11 @@ function askAboutFeature(question, steps) {
 }
 
 function handleMapClick(e) {
-  const t = e.target;
-  const retry = t.closest?.("#map-retry");
-  if (retry) return fetchRepoMap({ allowPrivate: retry.dataset?.private === "1" });
-  if (t.closest?.("#map-open")) return openMapTab(currentRepo);
-  if (t.closest?.("#map-explain")) return explainMap();
+  if (e.target.closest?.("#map-open")) return openMapTab(currentRepo);
 }
 
 function initRepoMap() {
-  document.getElementById("repo-map").addEventListener("click", handleMapClick);
+  document.getElementById("repo-identity").addEventListener("click", handleMapClick);
   chrome.runtime?.onMessage?.addListener((msg, _sender, sendResponse) => {
     const r = handleMapTabMessage(msg);
     if (!(r instanceof Promise)) return;

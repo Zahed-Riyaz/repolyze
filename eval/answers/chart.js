@@ -73,7 +73,7 @@ const MEASURES = [
 
 function setupLine(run) {
   const s = run.setup || {};
-  return `${esc(s.model)} (${esc(String(s.digest || "").slice(0, 12))}) · Ollama ${esc(s.ollamaVersion)} · temperature ${esc(s.temperature)} · seeds ${esc((s.seeds || []).join(","))}`;
+  return `${esc(s.provider)} ${esc(s.model)} · temperature ${esc(s.temperature)}${s.oracle ? " · oracle (answer key's files)" : ""}`;
 }
 
 // Grid of bars: a row per type, a column per measure; counts on a shared scale per column
@@ -130,7 +130,7 @@ function renderReport(run, { baseline = null, comparison = null } = {}) {
   const truncated = Object.values(sum.truncated).reduce((a, b) => a + b, 0);
   const title = `Answer eval — ${run.args?.only ? `only ${run.args.only}` : run.args?.set || ""} · ${String(run.date || "").slice(0, 16).replace("T", " ")}`;
   const body = [`<h1>${esc(title)}</h1><p class="sub">${setupLine(run)}</p>`];
-  body.push(`<div class="tiles"><div class="tile"><b>${n}</b><span>runs (questions × seeds)</span></div>`
+  body.push(`<div class="tiles"><div class="tile"><b>${n}</b><span>questions asked</span></div>`
     + `<div class="tile"><b>${truncated}</b><span>truncated? (left out of scores)</span></div>`
     + `<div class="tile"><b>${sum.errors.length}</b><span>failed (no answer)</span></div></div>`);
   body.push(`<h2>Per question type</h2><p class="note">Counts, not percentages: the gray track is the total, the bar is how many were hit.${run.results.some(r => r.type === "unanswerable") ? " Unanswerable questions count abstentions, not passes." : ""}</p>`);
@@ -143,7 +143,7 @@ function renderReport(run, { baseline = null, comparison = null } = {}) {
     else {
       const trunc = Object.entries(comparison.truncatedDelta).filter(([, d]) => d);
       for (const [set, d] of trunc) body.push(`<p class="${d > 0 ? "regression" : ""}">Truncated in ${esc(set)}: ${d > 0 ? "+" : ""}${d}${d > 0 ? " ▲ regression" : ""}</p>`);
-      const list = (items) => items.length ? `<ul class="list">${items.map(w => `<li><code>${esc(w.id)}</code> [seed ${esc(w.seed)}]: ${esc(w.components.join(", "))}</li>`).join("")}</ul>` : `<p class="note">None.</p>`;
+      const list = (items) => items.length ? `<ul class="list">${items.map(w => `<li><code>${esc(w.id)}</code>: ${esc(w.components.join(", "))}</li>`).join("")}</ul>` : `<p class="note">None.</p>`;
       body.push(`<h2>Got worse (${comparison.gotWorse.length})</h2>${list(comparison.gotWorse)}`);
       body.push(`<h2>Got better (${comparison.gotBetter.length})</h2>${list(comparison.gotBetter)}`);
     }

@@ -34,6 +34,19 @@ test("testFileFor follows the usual naming conventions", () => {
   assert.equal(pure.testFileFor("src/other.ts", tree), null);
 });
 
+test("testFileFor picks the test in the file's own language, and never a test for a test", () => {
+  const tree = blobs(["api/db.py", "tests/test_db.py", "api/web/__tests__/db.test.ts", "web/src/__tests__/db.test.ts", "web/src/db.ts", "web/src/view.tsx", "web/test/view.test.ts",
+    "pkg/store.go", "pkg/store_test.go", "a+b/c(1).js", "test/c(1).test.js"]);
+  assert.equal(pure.testFileFor("api/db.py", tree), "tests/test_db.py", "not the TypeScript test that shares its name and sits nearer");
+  assert.equal(pure.testFileFor("web/src/db.ts", tree), "web/src/__tests__/db.test.ts");
+  assert.equal(pure.testFileFor("web/src/view.tsx", tree), "web/test/view.test.ts", "ts and tsx are one language");
+  assert.equal(pure.testFileFor("pkg/store.go", tree), "pkg/store_test.go");
+  assert.equal(pure.testFileFor("a+b/c(1).js", tree), "test/c(1).test.js", "names with regex characters are matched literally");
+  assert.equal(pure.testFileFor("tests/test_db.py", tree), null);
+  assert.equal(pure.testFileFor("Makefile", tree), null);
+  assert.equal(pure.testFileFor("api/db.py", []), null);
+});
+
 // ── Resolving files ──────────────────────────────────────────────────────────
 const TREE = { tree: blobs([
   "src/launch/timer.ts", "src/launch/sequence.ts", "src/net/retry.ts", "test/timer.test.ts", "test/retry.test.ts",
@@ -125,6 +138,18 @@ test("the page card only runs on issue pages", () => {
   assert.deepEqual(plain(c.parseIssuePage("https://github.com/o/r/issues/12#issuecomment-1")), { owner: "o", repo: "r", number: 12 });
   for (const url of ["https://github.com/o/r/issues", "https://github.com/o/r/pull/12", "https://github.com/o/r/issues/new", "https://gist.github.com/o/r/issues/1"]) {
     assert.equal(c.parseIssuePage(url), null, url);
+  }
+});
+
+test("content.js tells the panel about a real reload of the page, and only then", () => {
+  for (const [type, expected] of [["reload", 1], ["navigate", 0], ["back_forward", 0]]) {
+    const sent = [];
+    const c = loadContent();
+    c.performance = { getEntriesByType: () => [{ type }] };
+    c.chrome = { runtime: { sendMessage: async (m) => { sent.push(m); } } };
+    c.notifyIfReloaded();
+    assert.equal(sent.length, expected, type);
+    if (expected) assert.deepEqual(plain(sent[0]), { type: "page-reloaded" });
   }
 });
 

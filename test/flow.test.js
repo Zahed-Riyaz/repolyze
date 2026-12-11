@@ -167,15 +167,15 @@ test("the brief walks from clone to PR with the repo's own steps, template and r
   await panel.fn.showIssueBrief(issue);
   const body = panel.el("brief-body").innerHTML;
 
-  assert.match(body, /From clone to pull request[\s\S]*<span class="flow-num">1<\/span>Set up/);
+  assert.match(body, /From clone to pull request[\s\S]*<span class="flow-num">a<\/span>Set up/);
   assert.match(body, /href="https:\/\/github\.com\/o\/r\/fork"/);
   assert.match(body, /Needs <strong>Node 20<\/strong>/);
   assert.match(body, /git clone https:\/\/github\.com\/you\/r\.git &amp;&amp; cd r[\s\S]*git checkout -b fix\/7-countdown-drifts-windows[\s\S]*pnpm install<\/code>[\s\S]*pnpm dev<\/code>/);
   assert.match(body, /From <a href="https:\/\/github\.com\/o\/r\/blob\/trunk\/CONTRIBUTING\.md#local-development"[^>]*>CONTRIBUTING\.md › Local development<\/a>/);
   assert.match(body, /Before you push[\s\S]*pnpm test[\s\S]*What CI runs/);
-  assert.doesNotMatch(body.split('<span class="flow-num">2</span>')[1].split('<span class="flow-num">3</span>')[0], /pnpm install/, "installs belong to setup");
+  assert.doesNotMatch(body.split('<span class="flow-num">b</span>')[1].split('<span class="flow-num">c</span>')[0], /pnpm install/, "installs belong to setup");
 
-  const pr = body.split('<span class="flow-num">3</span>')[1];
+  const pr = body.split('<span class="flow-num">c</span>')[1];
   assert.match(pr, /Write the title as type\(scope\): summary[\s\S]*commitlint\.config\.js/);
   assert.match(pr, /Sign off every commit <code>git commit -s<\/code>/);
   assert.match(pr, /<span class="pr-draft-label">Title<\/span><span class="pr-draft-title">fix: countdown drifts on Windows<\/span>/);

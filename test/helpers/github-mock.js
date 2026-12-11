@@ -23,7 +23,7 @@ function githubMock(routes = {}, { raw = {}, repoPrefix = "/repos/o/r", ai } = {
       const filePath = decodeURIComponent(u.pathname.split("/").slice(4).join("/"));
       return filePath in raw ? new Response(raw[filePath]) : new Response("404: Not Found", { status: 404 });
     }
-    if (ai && /groq|openai|anthropic|googleapis|localhost:11434/.test(u.host)) return ai(url, init);
+    if (ai && /groq|openai|anthropic|googleapis/.test(u.host)) return ai(url, init);
     if (u.host !== "api.github.com") throw new Error(`unexpected fetch to ${url}`);
 
     let p = u.pathname.startsWith(repoPrefix) ? u.pathname.slice(repoPrefix.length) : u.pathname;

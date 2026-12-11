@@ -2,7 +2,7 @@
 // One page that answers what a newcomer needs before picking up an issue:
 //   • Is it free?      assignees, PRs that reference it, "I'll take this" comments
 //   • Where to look    files that match the issue by path
-//   • Who to ask       CODEOWNERS for the files involved + maintainers in the thread
+//   • Contributors involved  CODEOWNERS for the files involved + maintainers in the thread, tagged by role
 //   • Run before opening a PR   the checks CI will run (workflow + package.json)
 // Everything here is deterministic and works without AI. Summaries, plans and
 // follow-up questions are Ask's job: "Ask about this issue" opens Ask focused
@@ -39,8 +39,48 @@ function codeOwnersFor(path, rules) {
 
 const CLAIM_RE = /\b(i'?m|i am|i'?ll|i will|can i|could i|may i|let me|i'?d like to|i would like to|i want to)\b[^.?!\n]{0,40}?\b(work|take|pick|tackle|fix|handle|try|give it a|look into|solve|grab)\b|\bassign (it|this) to me\b|\bassign me\b|\bworking on (it|this)\b/i;
 
+// "I can work on this" — but not "I can work around this" or "I can't…"
+const CAN_CLAIM_RE = /\bi can (work on|take|pick up|tackle|handle|fix|do) (this|it|that)\b/i;
+// Saying no: "I'm not working on this anymore", "I won't be able to fix this"
+const DECLINE_RE = /(\b(not|no longer|never|stopped|unable to|cannot)\b|n't\b)[^.?!,;\n]{0,12}\b(work|working|take|pick|tackle|fix|handle|continue|finish)\b/i;
+// Giving it back, which clears what the same person claimed earlier. Spelled
+// out, so "I haven't had time to work on this yet" keeps the claim.
+const WITHDRAW_RE = new RegExp([
+  /\bno longer (working|able|interested|planning)\b/,
+  /(\bnot|n't) (be )?(able|going|planning) to (work|continue|finish|take|fix|do)\b/,
+  /\b(can'?t|cannot|won'?t) (work on|continue|finish|take|do) (this|it|that)\b/,
+  /\bnot working on (this|it)\b/, /\bstopped working on\b/, /\b(giving|gave|give) up on (this|it)\b/,
+  /\b(some|any)(one|body) else (can|may|could|should|is welcome to)\b/, /\bunassign me\b/, /\bfeel free to (take|pick)\b/,
+].map(re => re.source).join("|"), "i");
+const FIRST_PERSON_RE = /\b(i|i'?m|i'?ll|i'?d|me)\b/i;
+
+// The commenter's own sentences: quoted lines and code blocks are someone else's words
+function ownSentences(text) {
+  return (text || "").replace(/```[\s\S]*?(```|$)/g, "\n").split("\n").filter(l => !/^\s*>/.test(l)).join("\n")
+    .split(/(?<=[.!?])\s+|\n+/).filter(s => s.trim());
+}
+
+// A sentence in which the commenter takes the issue: not one that declines, and
+// not a question about someone else ("is anyone working on this?")
 function looksLikeClaim(text) {
-  return CLAIM_RE.test(text || "");
+  return ownSentences(text).some(s => (CLAIM_RE.test(s) || CAN_CLAIM_RE.test(s)) && !DECLINE_RE.test(s)
+    && !(/\?\s*$/.test(s) && !FIRST_PERSON_RE.test(s)));
+}
+
+// A comment that gives the issue back ("I can't work on this anymore, someone else can take it")
+function looksLikeWithdrawal(text) {
+  return !looksLikeClaim(text) && ownSentences(text).some(s => WITHDRAW_RE.test(s));
+}
+
+// GitHub's timeline also records pull requests in *other* repositories that
+// mention the issue. Their numbers mean nothing here (#9 there isn't #9 here)
+// and they aren't work on it, so they're left out before anything reads them.
+function ownTimeline(timeline, repo) {
+  const home = `${repo.owner}/${repo.repo}`.toLowerCase();
+  return (timeline || []).filter(ev => {
+    const from = ev.event === "cross-referenced" ? ev.source?.issue?.repository?.full_name : null;
+    return !from || from.toLowerCase() === home;
+  });
 }
 
 // Can I work on this issue? → { status, kind, verdict, advice, reasons[] }
@@ -102,6 +142,7 @@ function issueAvailability(issue, comments, timeline, now) {
   const claims = new Map();
   for (const c of comments) {
     if (!c.user || isBot(c.user) || MAINTAINER_ROLES.has(c.author_association)) continue;
+    if (looksLikeWithdrawal(c.body)) { claims.delete(c.user.login); continue; } // gave it back
     if (!looksLikeClaim(c.body) || prAuthors.has(c.user.login)) continue;
     claims.set(c.user.login, c);
   }
@@ -200,8 +241,13 @@ function verifyCommands({ workflowText, workflowPath, packageJson, packageManage
   return out;
 }
 
-// Who to ask: code owners of the files involved + maintainers already in the thread
-function briefPeople(files, codeOwnerRules, comments) {
+// Their role in the organization, as GitHub records it on each comment: owners first
+const ROLE_RANK = { OWNER: 0, MEMBER: 1, COLLABORATOR: 2 };
+const ROLE_TAGS = { OWNER: "owner", MEMBER: "member", COLLABORATOR: "collaborator" };
+
+// Contributors involved: people who opened PRs for it, code owners of the files involved and
+// maintainers already in the thread, each tagged with their role in the organization (author_association)
+function briefPeople(files, codeOwnerRules, comments, timeline = []) {
   const owners = new Map(); // "@handle" → Set(files)
   for (const f of files) {
     for (const o of codeOwnersFor(f, codeOwnerRules)) {
@@ -216,9 +262,28 @@ function briefPeople(files, codeOwnerRules, comments) {
     p.replies++;
     inThread.set(c.user.login, p);
   }
+  // PRs that reference the issue (the timeline's cross-references), grouped by author; a maintainer
+  // who opened one keeps one chip, with both tags
+  const prAuthors = new Map();
+  const seen = new Set();
+  for (const ev of timeline) {
+    const pr = ev.event === "cross-referenced" ? ev.source?.issue : null;
+    if (!pr?.pull_request || !pr.user || isBot(pr.user) || seen.has(pr.number)) continue;
+    seen.add(pr.number);
+    const state = pr.state === "open" ? "open" : pr.pull_request.merged_at ? "merged" : "closed";
+    const entry = { number: pr.number, state, url: pr.html_url };
+    const mine = inThread.get(pr.user.login);
+    if (mine) { (mine.prs ||= []).push(entry); continue; }
+    const p = prAuthors.get(pr.user.login) || { login: pr.user.login, avatar_url: pr.user.avatar_url, html_url: pr.user.html_url, role: pr.author_association, prs: [] };
+    p.prs.push(entry);
+    prAuthors.set(pr.user.login, p);
+  }
+  const PR_RANK = { open: 0, merged: 1, closed: 2 };
+  const bestPr = (p) => Math.min(...p.prs.map(x => PR_RANK[x.state]));
   return {
+    prAuthors: [...prAuthors.values()].sort((a, b) => bestPr(a) - bestPr(b)),
     owners: [...owners].map(([handle, fs]) => ({ handle, files: [...fs] })),
-    inThread: [...inThread.values()].sort((a, b) => b.replies - a.replies),
+    inThread: [...inThread.values()].sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role] || b.replies - a.replies),
   };
 }
 
@@ -234,10 +299,11 @@ function briefMarkdown(repo, issue, brief) {
   for (const r of brief.availability.reasons) lines.push(`- ${r.text}${r.url ? ` (${r.url})` : ""}`);
   if (brief.fileSources?.length) lines.push("", "## Files it needs", ...brief.fileSources.map(f => `- ${f.path} (${f.why})`));
   const people = brief.people;
-  if (people?.owners.length || people?.inThread.length) {
-    lines.push("", "## Who to ask");
+  if (people?.prAuthors?.length || people?.owners.length || people?.inThread.length) {
+    lines.push("", "## Contributors involved");
+    for (const p of people.prAuthors || []) lines.push(`- @${p.login} — opened ${p.prs.map(x => `#${x.number} (${x.state})`).join(", ")}`);
     for (const o of people.owners) lines.push(`- ${o.handle} — code owner of ${o.files.join(", ")}`);
-    for (const p of people.inThread) lines.push(`- @${p.login} — replied ${p.replies}× in this thread`);
+    for (const p of people.inThread) lines.push(`- @${p.login} — ${ROLE_TAGS[p.role] || "maintainer"}, replied ${p.replies}× in this thread`);
   }
   const flow = brief.flow || EMPTY_FLOW;
   const login = typeof githubUser !== "undefined" ? githubUser?.login : null;
@@ -266,10 +332,10 @@ async function loadIssueTimeline(repo, number, opts = {}) {
   const endpoint = (page) => `/issues/${number}/timeline?per_page=100${page > 1 ? `&page=${page}` : ""}`;
   const { data, link } = await fetchGitHubPage(endpoint(1), repo, opts);
   const last = Number((link || "").match(/[?&]page=(\d+)[^>]*>;\s*rel="last"/)?.[1]) || 1;
-  if (last <= 1) return data;
+  if (last <= 1) return ownTimeline(data, repo);
   const pages = githubToken ? [...new Set([...Array.from({ length: Math.min(last, 5) - 1 }, (_, i) => i + 2), last])] : [last];
   const rest = await Promise.all(pages.map(p => fetchGitHub(endpoint(p), repo, opts).catch(err => { if (err.rateLimited) throw err; return []; })));
-  return [...data, ...rest.flat()];
+  return ownTimeline([...data, ...rest.flat()], repo);
 }
 
 // Setup, CI checks and PR conventions for the repo (flow.js); a repo that can't
@@ -361,7 +427,7 @@ async function showIssueBrief(issueOrNumber, { auto = false, refresh = false } =
       brief = briefs[number] = {
         issue, comments, flow, commands: flow.verify, codeOwnerRules: owners.rules, loadedAt: Date.now(),
         availability: issueAvailability(issue, comments, timeline, Date.now()),
-        likelyFiles: files, fileSources, people: briefPeople(files, owners.rules, comments),
+        likelyFiles: files, fileSources, people: briefPeople(files, owners.rules, comments, timeline),
       };
     }
     if (!live()) return;
@@ -400,23 +466,38 @@ function briefHeaderHtml(issue) {
     </div>`;
 }
 
+// A brief's lead tile (issue and PR alike): the verdict in small capitals with #n ↗, the item's
+// title, who and when, its chips, the reasons, then the next step boxed
+function briefHeroHtml({ tone, verdict, item, by, chips = "", extra = "", why = "", advice }) {
+  return `<section class="verdict verdict-${tone}">
+      <div class="hero-top">
+        <p class="verdict-line"><strong>${escapeHtml(verdict)}</strong></p>
+        <a class="hero-num" href="${escapeHtml(item.html_url)}" target="_blank" title="Open on GitHub">#${item.number} ↗</a>
+      </div>
+      <a href="${escapeHtml(item.html_url)}" target="_blank" class="brief-title">${escapeHtml(item.title)}</a>
+      <div class="brief-by">${by}</div>
+      ${chips ? `<div class="brief-chips">${chips}</div>` : ""}${extra}
+      ${why ? `<div class="verdict-why">${why}</div>` : ""}
+      <p class="verdict-next">${icon("arrow-right", "icon-sm")}<span>${escapeHtml(advice)}</span></p>
+    </section>`;
+}
+
 const REASON_ICONS = { good: "check", bad: "x", warn: "alert", info: "inbox" };
 
 function renderBrief(repo, issue, brief) {
   const a = brief.availability;
   // Reasons as one quiet line (links kept); the verdict and the next step lead
   const why = reasonsHtml(a.reasons);
+  const kind = issueKind(issue.labels);
+  const labels = issue.labels.map(labelDotHtml).join("");
+  const facts = [issue.user && `opened by ${escapeHtml(issue.user.login)}`, daysAgo(issue.created_at), `${issue.comments} comment${issue.comments === 1 ? "" : "s"}`].filter(Boolean);
   document.getElementById("brief-body").innerHTML = `
-    ${briefHeaderHtml(issue)}
-    <section class="verdict verdict-${a.status}">
-      <p class="verdict-line"><strong>${escapeHtml(a.verdict)}</strong></p>
-      ${why ? `<div class="verdict-why">${why}</div>` : ""}
-      <p class="verdict-next">${icon("arrow-right", "icon-sm")}<span>${escapeHtml(a.advice)}</span></p>
-    </section>
-    <div class="brief-rail">
+    ${briefHeroHtml({ tone: a.status, verdict: a.verdict, item: issue, by: facts.join(" · "),
+      chips: `${kind ? `<span class="ticket-kind">${kind}</span>` : ""}${labels}`, why, advice: a.advice })}
+    <div class="brief-rail is-numbered">
       ${whereToStartHtml(repo, brief.fileSources, issueStack(issue, brief.likelyFiles))}
       <section class="brief-section">
-        <h2 class="section-title">Who to ask</h2>
+        <h2 class="section-title">Contributors involved</h2>
         <div id="brief-people"></div>
       </section>
       ${askRowHtml("issue")}
@@ -573,7 +654,7 @@ function flowHtml(repo, issue, flow) {
     [flow.pr.checklist.length ? plural(flow.pr.checklist.length, "rule") : "", draft.fromTemplate ? "their template, filled in" : "title and description ready"].filter(Boolean).join(" · "),
   ];
   const step = (n, label, body) => `<details class="flow-step">
-      <summary class="flow-label"><span class="flow-num">${n}</span>${label}<span class="flow-sum">${escapeHtml(sums[n - 1])}</span></summary>
+      <summary class="flow-label"><span class="flow-num">${"abc"[n - 1]}</span>${label}<span class="flow-sum">${escapeHtml(sums[n - 1])}</span></summary>
       <div class="flow-body">${body}</div>
     </details>`;
 
@@ -606,7 +687,7 @@ const ASK_PROMPTS = {
 };
 
 function aiConfigured() {
-  return aiProvider === "ollama" || !!aiApiKey;
+  return !!aiApiKey;
 }
 
 function aiSetupNoteHtml(what) {
@@ -616,7 +697,7 @@ function aiSetupNoteHtml(what) {
 function askRowHtml(kind) {
   const noun = kind === "pr" ? "PR" : "issue";
   return `<section class="brief-ask">
-    <div class="brief-ask-head">${icon("chat", "icon-sm")}<strong>Ask about this ${noun}</strong></div>
+    <div class="brief-ask-head"><strong>Ask about this ${noun}</strong></div>
     ${aiConfigured() ? `
       <div class="brief-ask-chips">
         ${ASK_PROMPTS[kind].map((p, i) => `<button class="ask-chip" data-kind="${kind}" data-ask="${i}">${escapeHtml(p.label)}</button>`).join("")}
@@ -635,14 +716,20 @@ function handleAskChip(e) {
   return true;
 }
 
-function renderBriefPeople({ owners, inThread }) {
+// "#42 open" per PR, coloured by its state
+const prTagsHtml = (prs = []) => prs.map(x => `<span class="person-chip-why pr-tag is-${x.state}">#${x.number} ${x.state}</span>`).join("");
+
+function renderBriefPeople({ prAuthors = [], owners, inThread }) {
   const el = document.getElementById("brief-people");
-  if (!owners.length && !inThread.length) {
+  if (!prAuthors.length && !owners.length && !inThread.length) {
     el.innerHTML = `<p class="brief-note">No code owners here yet; ask in the issue thread.</p>`;
     return;
   }
   // One chip per person or team: who, and one word on why; details on hover
   el.innerHTML = `<ul class="people-chips">
+    ${prAuthors.map(p => `<li><a class="person-chip" href="${escapeHtml(p.prs[0].url || p.html_url)}" target="_blank" title="${escapeHtml(`Opened ${p.prs.map(x => `#${x.number} (${x.state})`).join(", ")} for this issue${ROLE_NAMES[p.role] ? ` · ${ROLE_NAMES[p.role]}` : ""}`)}">
+        <img src="${avatarUrl(p.avatar_url, 40)}" class="chip-avatar" alt="" loading="lazy">
+        <span class="person-chip-name">${escapeHtml(p.login)}</span>${ROLE_TAGS[p.role] ? `<span class="person-chip-why role-tag">${ROLE_TAGS[p.role]}</span>` : ""}${prTagsHtml(p.prs)}</a></li>`).join("")}
     ${owners.map(o => {
       const name = o.handle.slice(1);
       const isTeam = name.includes("/");
@@ -650,11 +737,11 @@ function renderBriefPeople({ owners, inThread }) {
       const why = `Code owner · ${files.length === 1 ? files[0] : `${files.length} of these files`}`;
       return `<li><a class="person-chip" href="https://github.com/${isTeam ? `orgs/${name.split("/")[0]}/teams/${name.split("/")[1]}` : encodeURIComponent(name)}" target="_blank" title="${escapeHtml(`${o.handle}\n${why}\n${o.files.join("\n")}`)}">
         ${isTeam ? `<span class="chip-avatar team">${icon("users", "icon-xs")}</span>` : `<img src="https://github.com/${encodeURIComponent(name)}.png?size=40" class="chip-avatar" alt="" loading="lazy">`}
-        <span class="person-chip-name">${escapeHtml(ownerDisplay(o.handle, currentRepo?.owner))}</span><span class="person-chip-why">owner</span></a></li>`;
+        <span class="person-chip-name">${escapeHtml(ownerDisplay(o.handle, currentRepo?.owner))}</span><span class="person-chip-why role-tag">code owner</span></a></li>`;
     }).join("")}
     ${inThread.map(p => `<li><a class="person-chip" href="${escapeHtml(p.html_url)}" target="_blank" title="${escapeHtml(`${ROLE_NAMES[p.role] || p.role} · replied ${p.replies}× here`)}">
         <img src="${avatarUrl(p.avatar_url, 40)}" class="chip-avatar" alt="" loading="lazy">
-        <span class="person-chip-name">${escapeHtml(p.login)}</span><span class="person-chip-why">replied ${p.replies}×</span></a></li>`).join("")}
+        <span class="person-chip-name">${escapeHtml(p.login)}</span><span class="person-chip-why role-tag">${ROLE_TAGS[p.role] || "maintainer"}</span>${prTagsHtml(p.prs)}<span class="person-chip-why">${p.replies}×</span></a></li>`).join("")}
   </ul>`;
 }
 

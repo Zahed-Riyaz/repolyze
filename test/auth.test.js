@@ -138,32 +138,6 @@ test("signing out removes private repos' maps and keeps public ones", async () =
   assert.ok(panel.run('cacheFor("o/open").map'));
 });
 
-test("dropping an old GitHub App token drops private maps too", async () => {
-  const panel = loadPanel({ chrome: { local: { githubToken: "ghu_old", map_o_secret: { private: true }, map_o_open: {} } } });
-  await panel.fn.retireGitHubAppToken("ghu_old");
-  assert.equal(panel.chrome.storage.local.data.map_o_secret, undefined);
-  assert.ok(panel.chrome.storage.local.data.map_o_open);
-});
-
-// ── Moving from the GitHub App to an OAuth App ───────────────────────────────
-test("a token from the old GitHub App is dropped with what it read; OAuth and pasted tokens stay", async () => {
-  const panel = loadPanel({ chrome: { local: {
-    githubToken: "ghu_old", githubUser: { login: "ada" }, stackProfile: { langs: {} },
-    "gh:auth:https://api.github.com/repos/o/r": { status: 200, body: {}, time: Date.now() },
-    "gh:anon:https://api.github.com/repos/o/r": { status: 200, body: {}, time: Date.now() },
-  } } });
-  assert.equal(await panel.fn.retireGitHubAppToken("ghu_old"), "");
-  const data = panel.chrome.storage.local.data;
-  for (const k of ["githubToken", "githubUser", "stackProfile", "gh:auth:https://api.github.com/repos/o/r"]) assert.equal(data[k], undefined, k);
-  assert.ok(data["gh:anon:https://api.github.com/repos/o/r"], "anonymous responses stay");
-
-  await panel.fn.noteSignInMoved();
-  assert.match(panel.el("sp-gh-status").textContent, /sign in again/);
-  assert.equal(panel.chrome.storage.local.data.signInMoved, undefined, "the note shows once");
-
-  for (const t of ["gho_x", "ghp_x", "github_pat_x", ""]) assert.equal(await panel.fn.retireGitHubAppToken(t), t);
-});
-
 test("the shipped client ID is an OAuth App's, not a GitHub App's", () => {
   const id = loadPanel({ fetch: async () => json({}) }).run("AUTH.clientId");
   assert.doesNotMatch(id, /^Iv/, "GitHub App user tokens can't see PR events in issue timelines");
@@ -182,12 +156,3 @@ test("forgetGitHubToken removes the token, the account and everything read with 
   for (const k of ["gh:anon:/repos/o/open", "map_o_open", "aiApiKey"]) assert.ok(data[k], k);
 });
 
-test("the options page's Delete token does the same full clean-up as signing out", () => {
-  const fs = require("node:fs"), path = require("node:path");
-  const html = fs.readFileSync(path.join(__dirname, "..", "extension", "options", "options.html"), "utf8");
-  assert.match(html, /<script src="\.\.\/shared\/github\.js"><\/script>[\s\S]*<script src="options\.js">/);
-  const js = fs.readFileSync(path.join(__dirname, "..", "extension", "options", "options.js"), "utf8");
-  assert.match(js, /"clear-gh-btn"[\s\S]{0,200}await forgetGitHubToken\(\)/);
-  const auth = fs.readFileSync(path.join(__dirname, "..", "extension", "panel", "auth.js"), "utf8");
-  assert.match(auth, /async function signOutOfGitHub\(\) \{\s*await forgetGitHubToken\(\)/);
-});

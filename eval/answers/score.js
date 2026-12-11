@@ -165,8 +165,11 @@ function groundedShare(answer, index, contextText) {
   return { inContext: names.filter(n => wholeWord(n, contextText || "")).length, total: names.length };
 }
 
+// A required name also counts when the answer names the file that is called it,
+// in any case: `fileDiscoveryService.ts` for FileDiscoveryService. Plain words don't.
+const namesFile = (name, text) => new RegExp(`(^|[^\\w$])${escapeRe(name)}\\.[a-z]{1,5}\\b`, "i").test(text);
 function mentions(answer, mustMention = []) {
-  const missing = mustMention.filter(n => !wholeWord(n, answer || ""));
+  const missing = mustMention.filter(n => !wholeWord(n, answer || "") && !namesFile(n, answer || ""));
   return { hit: mustMention.length - missing.length, total: mustMention.length, missing };
 }
 
@@ -207,7 +210,7 @@ const ABSTAIN = [
   /\bno\b[^.\n]{0,60}\bin the (?:provided|given|shared) (?:code|context|repository|excerpts?|files?)/i,
   /\b(?:couldn['’]t|could not|can['’]t|cannot|didn['’]t|did not) (?:find|see|locate)\b/i,
   /\b(?:isn['’]t|is not|aren['’]t|are not) (?:implemented|present|included|supported)\b/i,
-  // Calibration: llama3.1:8b's wording ("doesn't contain any information about…", "no mention of…")
+  // Calibration: wording models used when declining ("doesn't contain any information about…", "no mention of…")
   /\b(?:doesn['’]t|does not|don['’]t|do not) contain any\b/i,
   /\bno mention of\b/i,
 ];

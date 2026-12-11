@@ -81,7 +81,7 @@ async function main() {
   if (!anonymous) panel.setToken("eval-token"); // signed in → code search (answered from disk)
   panel.run(useAI ? `aiProvider = ${JSON.stringify(process.env.EVAL_AI_PROVIDER)}; aiApiKey = ${JSON.stringify(process.env.EVAL_AI_KEY)}` : `aiProvider = "openai"; aiApiKey = "none"`);
   const model = process.env.EVAL_AI_MODEL;
-  if (useAI && model) panel.run(process.env.EVAL_AI_PROVIDER === "ollama" ? `ollamaModel = ${JSON.stringify(model)}` : `aiModels = { ${JSON.stringify(process.env.EVAL_AI_PROVIDER)}: ${JSON.stringify(model)} }`);
+  if (useAI && model) panel.run(`aiModels = { ${JSON.stringify(process.env.EVAL_AI_PROVIDER)}: ${JSON.stringify(model)} }`);
 
   const results = [];
   for (const [i, issue] of ISSUES.entries()) results.push(await runOne(panel, issue, i + 1));

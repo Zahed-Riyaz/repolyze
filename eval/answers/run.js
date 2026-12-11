@@ -1,15 +1,17 @@
 // ── Answer eval ──────────────────────────────────────────────────────────────
 // Runs hand-keyed questions (questions.js) over five pinned repos (repos.json,
 // fetched by `npm run eval:repos`) through Ask's real pipeline —
-// buildChatContext → buildChatPrompt → callAIStreaming — on a local Ollama
-// model, and scores retrieval and answers separately. The eval starts its own
-// Ollama on 127.0.0.1:11435 (see ollama.js) so its log and settings are known.
+// buildChatContext → buildChatPrompt → callAIStreaming — on a cloud model, with
+// Ask's own request for that provider against the real API, and scores
+// retrieval and answers separately.
 // Design: docs/superpowers/specs/2026-11-30-answer-eval-design.md
 //
-//   npm run eval:answers -- [--set smoke|tune|holdout|all] [--repo requests] [--only id]
-//                           [--seeds 42,7,99] [--prod-temp] [--compare base] [--save-baseline base]
-//                           [--allow-shared] [--force] [--probe]
-//   EVAL_MODEL=qwen2.5-coder:7b npm run eval:answers   another model (default llama3.1:8b)
+//   npm run eval:answers -- [--provider gemini|anthropic] [--model id] [--max-usd 1]
+//                           [--set smoke|tune|holdout|all] [--repo requests] [--only id]
+//                           [--oracle] [--compare name] [--save-baseline name] [--force]
+//
+// The key comes from .env (GEMINI_API_KEY / ANTHROPIC_API_KEY); the run stops
+// before a call once it has spent --max-usd (default $1). See cloud.js.
 //
 // Holdout answers are never printed or saved: only their scores.
 
@@ -17,7 +19,7 @@ const fs = require("fs");
 const path = require("path");
 const { loadPanel } = require("../../test/helpers/panel");
 const { createRepoServer } = require("../serve");
-const O = require("./ollama");
+const C = require("./cloud");
 const S = require("./score");
 const R = require("./report");
 const Chart = require("./chart");
@@ -27,15 +29,9 @@ const REPOS_DIR = path.join(HERE, "..", "repos");
 const RESULTS_DIR = path.join(HERE, "results");
 const BASELINES_DIR = path.join(HERE, "baselines");
 const PINS = require("./repos.json");
-const MODEL = process.env.EVAL_MODEL || "llama3.1:8b";
 const SKIP = [".git", "node_modules", "vendor", "third_party"];
+const CLOUD_GAP_MS = 6000; // cloud calls at most 10 a minute: fewer rate limits, and time is cheap here
 const TYPES = ["locate", "explain-file", "cross-file", "whole-repo", "topic-switch", "unanswerable"];
-
-function readProbe() {
-  const file = path.join(HERE, "probe.json");
-  if (!fs.existsSync(file)) return null;
-  return JSON.parse(fs.readFileSync(file, "utf8"));
-}
 
 function selectQuestions(all, args) {
   let qs = all;
@@ -60,37 +56,38 @@ function repoIndex(pin, server) {
   return indexes.get(pin.name);
 }
 
-// One question, one seed, through the production pipeline (sidepanel.js send path)
-async function runQuestion({ q, pin, evalServer, temperature, seed, ratio }) {
+// Cloud models: no server log, and a context window far past these prompts, so cost instead of truncation
+function cloudStats(calls) {
+  const sum = (k) => calls.reduce((n, c) => n + c[k], 0);
+  return {
+    stats: { done: calls.length > 0 && calls.every(c => c.done), cost: { input: sum("input"), output: sum("output"), usd: Math.round(sum("usd") * 1e6) / 1e6 } },
+    truncation: { truncated: false, signals: { log: false, count: false, estimate: false } },
+  };
+}
+
+// One question through the production pipeline (sidepanel.js send path)
+async function runQuestion({ q, pin, cloud, options = {} }) {
   const calls = [];
-  const ollamaFetch = O.wrapOllamaFetch({ inner: O.realFetch, target: evalServer.url, temperature, seed, onCall: (c) => calls.push(c) });
-  const server = createRepoServer({ root: path.join(REPOS_DIR, pin.name), repo: { owner: pin.owner, repo: pin.repo }, skip: SKIP, passthrough: ollamaFetch });
-  const base = { id: q.id, repo: q.repo, type: q.type, set: q.set, seed };
-  const logStart = evalServer.logOffset();
+  const aiFetch = C.wrapCloudFetch({ budget: cloud.budget, onCall: (c) => calls.push(c), gapMs: CLOUD_GAP_MS });
+  const server = createRepoServer({ root: path.join(REPOS_DIR, pin.name), repo: { owner: pin.owner, repo: pin.repo }, skip: SKIP, passthrough: aiFetch });
+  const base = { id: q.id, repo: q.repo, type: q.type, set: q.set, seed: null };
   const t0 = Date.now();
   try {
     const panel = loadPanel({ fetch: server.fetch });
     panel.run(`currentRepo = ${JSON.stringify({ owner: pin.owner, repo: pin.repo })}; onRepoPage = true;`);
     panel.setToken("eval-token"); // signed in: code search, answered from disk
-    panel.run(`aiProvider = "ollama"; aiApiKey = ""; ollamaModel = ${JSON.stringify(MODEL)};`);
+    panel.run(`aiProvider = ${JSON.stringify(cloud.provider)}; aiApiKey = ${JSON.stringify(cloud.key)}; aiModels = { ${cloud.provider}: ${JSON.stringify(cloud.model)} };`);
     const repo = { owner: pin.owner, repo: pin.repo };
     const history = (q.history || []).map(m => ({ role: m.role === "user" ? "user" : "bot", text: m.text }));
     const previousQuestion = [...history].reverse().find(m => m.role === "user")?.text;
     const question = q.turns[q.turns.length - 1];
 
-    const { context, sources, outlines = [] } = await panel.fn.buildChatContext(repo, question, previousQuestion, () => {}, {});
+    const { context, sources, outlines = [] } = await panel.fn.buildChatContext(repo, question, previousQuestion, () => {}, options);
     const { system, contents } = panel.fn.buildChatPrompt({ repo, context, question, history, historyBudget: Math.floor(panel.fn.contextBudget() * 0.25) });
     const answer = await panel.fn.callAIStreaming(contents, () => {}, { system });
     const latencyMs = Date.now() - t0;
 
-    await new Promise(r => setTimeout(r, 150)); // let the server's log catch up
-    const logHit = O.truncatedInLog(evalServer.logSince(logStart));
-    // The answer's counts are the last call's; the run is done only if every call (picker too) finished
-    const stats = { ...(calls[calls.length - 1] || { numCtx: null, promptChars: 0, promptEvalCount: null, evalCount: null }), done: O.allCallsDone(calls) };
-    const truncation = calls.length
-      ? calls.map(c => S.truncation({ logHit, promptEvalCount: c.promptEvalCount, numCtx: c.numCtx, promptChars: c.promptChars, ratio }))
-          .reduce((a, b) => ({ truncated: a.truncated || b.truncated, signals: { log: a.signals.log || b.signals.log, count: a.signals.count || b.signals.count, estimate: a.signals.estimate || b.signals.estimate } }))
-      : S.truncation({ logHit, promptEvalCount: null, numCtx: null, promptChars: 0, ratio });
+    const { stats, truncation } = cloudStats(calls);
 
     const index = repoIndex(pin, server);
     const firstAnswer = (q.history || []).find(m => m.role !== "user")?.text || "";
@@ -146,15 +143,70 @@ function printComparison(cmp) {
   }
   for (const [set, n] of Object.entries(cmp.truncatedDelta)) if (n) console.log(`  truncated in ${set}: ${n > 0 ? "+" : ""}${n}${n > 0 ? "  ← regression" : ""}`);
   console.log(`\ngot worse (${cmp.gotWorse.length}):`);
-  for (const w of cmp.gotWorse) console.log(`  ${w.id} [seed ${w.seed}]: ${w.components.join(", ")}`);
+  for (const w of cmp.gotWorse) console.log(`  ${w.id}: ${w.components.join(", ")}`);
   console.log(`got better (${cmp.gotBetter.length}):`);
-  for (const w of cmp.gotBetter) console.log(`  ${w.id} [seed ${w.seed}]: ${w.components.join(", ")}`);
+  for (const w of cmp.gotBetter) console.log(`  ${w.id}: ${w.components.join(", ")}`);
+}
+
+// Save the run, print its scores, compare, draw the chart; for every run
+function finishRun({ run, args, stamp }) {
+  const out = path.join(RESULTS_DIR, `${stamp}.json`);
+  fs.writeFileSync(out, JSON.stringify(run, null, 2));
+  printSummary(R.summarise(run.results));
+  let baseline = null, comparison = null;
+  if (args.compare) {
+    const file = path.join(BASELINES_DIR, `${args.compare}.json`);
+    if (!fs.existsSync(file)) console.log(`\nNo baseline named ${args.compare}`);
+    else {
+      baseline = JSON.parse(fs.readFileSync(file, "utf8"));
+      comparison = R.compareRuns(baseline, run, { force: args.force });
+      printComparison(comparison);
+    }
+  }
+  // The run as a chart page, next to its results (scores only, never answers)
+  const report = out.replace(/\.json$/, ".html");
+  fs.writeFileSync(report, Chart.renderReport(run, { baseline, comparison }));
+  if (args.saveBaseline) {
+    fs.mkdirSync(BASELINES_DIR, { recursive: true });
+    const saved = R.toBaseline(run);
+    fs.writeFileSync(path.join(BASELINES_DIR, `${args.saveBaseline}.json`), JSON.stringify(saved, null, 2));
+    fs.writeFileSync(path.join(BASELINES_DIR, `${args.saveBaseline}.html`), Chart.renderReport(saved));
+    fs.writeFileSync(path.join(BASELINES_DIR, "history.html"), Chart.renderHistory(Chart.loadBaselines(BASELINES_DIR)));
+    console.log(`\nSaved baseline ${args.saveBaseline} (+ ${args.saveBaseline}.html, history.html)`);
+  }
+  return { out, report };
+}
+
+// A cloud model: Ask's own request for the provider against the real API, within --max-usd
+async function runOnCloud({ args, questions, pins, stamp }) {
+  const envFile = path.join(HERE, "..", "..", ".env");
+  if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+  const provider = args.provider;
+  const model = args.model || C.DEFAULT_MODEL[provider];
+  let key, budget;
+  try { key = C.readKey(provider); budget = C.createBudget({ provider, model, maxUsd: args.maxUsd }); }
+  catch (err) { console.error(err.message); process.exitCode = 1; return; }
+  const setup = { provider, model, temperature: "production", maxUsd: args.maxUsd, oracle: args.oracle };
+  const money = (n) => `$${n.toFixed(4)}`;
+  console.log(`Answer eval — ${questions.length} question(s) · ${provider} ${model}${args.oracle ? " · ORACLE (answer key's files)" : ""} · cap $${args.maxUsd.toFixed(2)} · set ${args.only ? `only ${args.only}` : args.set}${args.repo ? ` · repo ${args.repo}` : ""}`);
+  const results = [];
+  for (const q of questions) {
+    if (budget.stopped) break;
+    const r = await runQuestion({ q, pin: pins.get(q.repo), cloud: { provider, key, model, budget }, options: R.contextOptions(q, args) });
+    results.push(r);
+    const mark = r.error ? `error: ${r.error}` : r.stats?.done === false ? "incomplete" : r.scores.pass === true ? "pass" : r.scores.pass === null ? (r.scores.abstains ? "abstained" : "no abstain") : "fail";
+    console.log(`  ${pad(q.id, 28)} ${pad(mark, 12)} files ${r.scores ? `${r.scores.fileRecall.hit}/${r.scores.fileRecall.total}` : "–"}  ${Math.round(r.latencyMs / 1000)}s  ${money(r.stats?.cost?.usd || 0)}  (total ${money(budget.spent)})`);
+  }
+  if (budget.stopped) console.log(`\nStopped: the $${args.maxUsd.toFixed(2)} cap was reached; ${questions.length - results.length} question(s) not asked.`);
+  const spend = { usd: budget.spent, calls: budget.calls, input: budget.input, output: budget.output };
+  const { out, report } = finishRun({ run: { setup, args, date: new Date().toISOString(), results, spend }, args, stamp });
+  console.log(`\nSpent about ${money(budget.spent)} on ${budget.calls} call(s) · ${budget.input.toLocaleString()} tokens in, ${budget.output.toLocaleString()} out, at paid-tier prices (a free-tier key is charged nothing; your provider's usage page has the real figure)`);
+  console.log(`Results: ${path.relative(process.cwd(), out)} · chart: ${path.relative(process.cwd(), report)}`);
 }
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 async function main() {
   const args = R.parseArgs(process.argv.slice(2));
-  if (args.probe) return require("./probe").main({ model: MODEL });
   const allQuestions = require("./questions");
   const problems = require("./validate").validateKeys(allQuestions, { reposDir: REPOS_DIR, final: args.set === "all" || args.set === "holdout" });
   if (problems.length) {
@@ -164,13 +216,7 @@ async function main() {
   const questions = selectQuestions(allQuestions, args);
   if (!questions.length) { console.error("No questions match. (questions.js has none yet, or the filter matches none.)"); process.exit(1); }
 
-  // 1. The owner's Ollama mustn't hold a model: two 8B models don't fit in 16 GB
-  const loaded = await O.loadedOnOwnServer();
-  if (loaded.length && !args.allowShared) {
-    console.error(`Your Ollama on 11434 has ${loaded.join(", ")} loaded; unload them (ollama stop ${loaded[0]}) or pass --allow-shared`);
-    process.exit(1);
-  }
-  // 2. Every repo the questions need is fetched at its pin
+  // Every repo the questions need is fetched at its pin
   const pins = new Map(PINS.map(p => [p.name, p]));
   for (const name of new Set(questions.map(q => q.repo))) {
     const pinFile = path.join(REPOS_DIR, name, ".pin");
@@ -179,71 +225,11 @@ async function main() {
       process.exit(1);
     }
   }
-  // 3–4. The eval's own server, with the model pulled
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const logPath = path.join(RESULTS_DIR, `ollama-${stamp}.log`);
-  let evalServer;
-  try { evalServer = await O.startEvalServer({ logPath }); }
-  catch (err) { console.error(err.message); process.exit(1); }
-  try {
-    let setup;
-    try { setup = await O.serverSetup(evalServer.url, MODEL); }
-    catch (err) { console.error(`${err.message} — run: ollama pull ${MODEL}`); process.exitCode = 1; return; }
-
-    const probe = readProbe();
-    if (!probe) console.warn("No probe.json yet (run --probe): using 3 characters per token and no interleaving.");
-    else if (probe.ollamaVersion !== setup.ollamaVersion) console.warn(`probe.json was measured on Ollama ${probe.ollamaVersion}, this is ${setup.ollamaVersion}: re-run --probe.`);
-    const ratio = probe?.ratio || 3;
-    const temperature = R.temperatureFor(args);
-    const seeds = args.seeds || [42];
-    Object.assign(setup, { temperature, seeds, ratio, probeDate: probe?.date || null });
-
-    console.log(`Answer eval — ${questions.length} question(s) · ${MODEL} (${setup.digest.slice(0, 12)}) · Ollama ${setup.ollamaVersion} · temperature ${temperature} · seeds ${seeds.join(",")} · set ${args.only ? `only ${args.only}` : args.set}${args.repo ? ` · repo ${args.repo}` : ""}`);
-    const results = [];
-    for (const seed of seeds) {
-      for (const q of questions) {
-        if (probe?.interleave && results.length) {
-          // Keep two questions from sharing a cached prompt prefix (it lowers prompt_eval_count)
-          await O.realFetch(`${evalServer.url}/api/chat`, { method: "POST", body: JSON.stringify({ model: MODEL, stream: false, messages: [{ role: "user", content: "Say OK." }], options: { num_ctx: 2048, temperature: 0, seed } }) }).then(r => r.text()).catch(() => {});
-        }
-        const r = await runQuestion({ q, pin: pins.get(q.repo), evalServer, temperature, seed, ratio });
-        results.push(r);
-        const mark = r.error ? `error: ${r.error}` : r.truncation.truncated ? "truncated?" : r.scores.pass === true ? "pass" : r.scores.pass === null ? (r.scores.abstains ? "abstained" : "no abstain") : "fail";
-        console.log(`  ${pad(q.id, 28)} seed ${seed}  ${pad(mark, 12)} files ${r.scores ? `${r.scores.fileRecall.hit}/${r.scores.fileRecall.total}` : "–"}  ${Math.round(r.latencyMs / 1000)}s`);
-      }
-    }
-
-    const run = { setup, args, date: new Date().toISOString(), results };
-    const out = path.join(RESULTS_DIR, `${stamp}.json`);
-    fs.writeFileSync(out, JSON.stringify(run, null, 2));
-    printSummary(R.summarise(results));
-    let baseline = null, comparison = null;
-    if (args.compare) {
-      const file = path.join(BASELINES_DIR, `${args.compare}.json`);
-      if (!fs.existsSync(file)) console.log(`\nNo baseline named ${args.compare}`);
-      else {
-        baseline = JSON.parse(fs.readFileSync(file, "utf8"));
-        comparison = R.compareRuns(baseline, run, { force: args.force });
-        printComparison(comparison);
-      }
-    }
-    // The run as a chart page, next to its results (scores only, never answers)
-    const report = out.replace(/\.json$/, ".html");
-    fs.writeFileSync(report, Chart.renderReport(run, { baseline, comparison }));
-    if (args.saveBaseline) {
-      fs.mkdirSync(BASELINES_DIR, { recursive: true });
-      const saved = R.toBaseline(run);
-      fs.writeFileSync(path.join(BASELINES_DIR, `${args.saveBaseline}.json`), JSON.stringify(saved, null, 2));
-      fs.writeFileSync(path.join(BASELINES_DIR, `${args.saveBaseline}.html`), Chart.renderReport(saved));
-      fs.writeFileSync(path.join(BASELINES_DIR, "history.html"), Chart.renderHistory(Chart.loadBaselines(BASELINES_DIR)));
-      console.log(`\nSaved baseline ${args.saveBaseline} (+ ${args.saveBaseline}.html, history.html)`);
-    }
-    console.log(`\nResults: ${path.relative(process.cwd(), out)} · chart: ${path.relative(process.cwd(), report)} · server log: ${path.relative(process.cwd(), logPath)}`);
-  } finally {
-    await evalServer.stop();
-  }
+  return runOnCloud({ args, questions, pins, stamp });
 }
 
-if (require.main === module) main().catch(err => { console.error(err); process.exit(1); });
+// A bad flag is a message, not a stack trace
+if (require.main === module) main().catch(err => { console.error(/^(unknown flag|--)/.test(err.message) ? err.message : err); process.exit(1); });
 module.exports = { runQuestion, selectQuestions };

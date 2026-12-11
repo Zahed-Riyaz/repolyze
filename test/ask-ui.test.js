@@ -71,6 +71,14 @@ test("the empty chat shows the repo's own starters, or a way to set up an AI pro
   none.fn.renderChatStarters();
   assert.match(none.el("chat-starters").innerHTML, /chat-setup-btn">Set up an AI provider/);
   assert.doesNotMatch(none.el("chat-starters").innerHTML, /starter-chip/);
+
+  // Saving a key swaps the set-up button for the starters, without reopening the repo
+  none.fn.initSettingsTab();
+  none.run(`aiProvider = "gemini"`);
+  none.el("sp-api-key").value = "AQ.new-key";
+  await none.el("sp-save-btn").listeners.click[0]();
+  assert.doesNotMatch(none.el("chat-starters").innerHTML, /chat-setup-btn/);
+  assert.match(none.el("chat-starters").innerHTML, /starter-chip/);
 });
 
 test("the header names the model in use and offers Clear only when there's something to clear", () => {
@@ -133,4 +141,24 @@ test("only one answer at a time: a second send while one is on its way is ignore
   panel.fn.stopAnswer();
   await first;
   assert.equal(plain(panel.run("chatMessages")).filter(m => m.role === "user").length, 1);
+});
+
+// ── History ──────────────────────────────────────────────────────────────────
+test("chat history is kept per repo, the newest 50 messages, and one repo never shows another's", async () => {
+  const panel = loadPanel();
+  const msg = (i) => ({ role: i % 2 ? "bot" : "user", text: `m${i}`, time: 1 });
+  await panel.fn.saveChatHistory({ owner: "o", repo: "rocket" }, Array.from({ length: 64 }, (_, i) => msg(i)));
+  await panel.fn.saveChatHistory({ owner: "o", repo: "other" }, [msg(0)]);
+  const stored = panel.chrome.storage.local.data;
+  assert.equal(stored.chat_o_rocket.length, 50);
+  assert.deepEqual([stored.chat_o_rocket[0].text, stored.chat_o_rocket[49].text], ["m14", "m63"], "the oldest are dropped");
+
+  panel.setRepo("o", "other");
+  await panel.fn.loadChatHistory();
+  assert.deepEqual(plain(panel.run("chatMessages")).map(m => m.text), ["m0"]);
+  panel.setRepo("o", "never-asked");
+  await panel.fn.loadChatHistory();
+  assert.deepEqual(plain(panel.run("chatMessages")), [], "a repo with no history starts empty");
+  await panel.fn.saveChatHistory(null, [msg(1)]);
+  assert.deepEqual(Object.keys(stored).filter(k => k.startsWith("chat_")).sort(), ["chat_o_other", "chat_o_rocket"], "no repo, nothing saved");
 });

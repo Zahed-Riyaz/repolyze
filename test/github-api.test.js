@@ -71,13 +71,47 @@ test("stale entries revalidate with If-None-Match and keep their body on 304", a
   assert.equal(gh.calls[1].init.headers["If-None-Match"], '"abc"');
 });
 
-test("while limited, a stale cached copy is served instead of an error", async () => {
+test("while limited, a stale cached copy is served instead of an error — and the banner says how old it is", async () => {
   let isLimited = false;
-  const { fetchGitHub } = setup({ "/contributors": () => (isLimited ? limited() : json({ v: 2 })) });
+  const { panel, fetchGitHub } = setup({ "/contributors": () => (isLimited ? limited() : json({ v: 2 })), "/languages": () => (isLimited ? limited() : json({ v: 3 })) });
   await fetchGitHub("/contributors");
-  now += 11 * 60 * 1000;
+  now += 3 * 3600 * 1000;
+  await fetchGitHub("/languages");
+  now += 20 * 60 * 1000;
   isLimited = true;
   assert.deepEqual(plain(await fetchGitHub("/contributors")), { v: 2 });
+  assert.equal(panel.fn.staleSince("o/r"), now - (3 * 3600 + 20 * 60) * 1000, "the copy's own save time");
+  assert.match(panel.el("rate-banner-sub").textContent, /Showing a copy saved 3 h ago/);
+
+  // a newer stale copy doesn't hide the older one: the oldest is what's reported
+  await fetchGitHub("/languages");
+  assert.match(panel.el("rate-banner-sub").textContent, /saved 3 h ago/);
+  assert.equal(panel.fn.staleSince("other/repo"), null, "other repos aren't marked");
+
+  // once a live answer replaces it, it's no longer reported
+  now += 31 * 60 * 1000;
+  isLimited = false;
+  await fetchGitHub("/contributors");
+  await fetchGitHub("/languages");
+  assert.equal(panel.fn.staleSince("o/r"), null);
+});
+
+test("a copy still inside the fresh window isn't called stale, even while limited", async () => {
+  let isLimited = false;
+  const { panel, fetchGitHub } = setup({ "/contributors": () => (isLimited ? limited() : json({ v: 2 })), "/languages": () => limited() });
+  await fetchGitHub("/contributors");
+  await fetchGitHub("/languages").catch(() => {}); // uses up the quota
+  isLimited = true;
+  await panel.fn.githubRequest("https://api.github.com/repos/o/r/contributors", { revalidate: true });
+  assert.equal(panel.fn.staleSince("o/r"), null);
+  assert.doesNotMatch(panel.el("rate-banner-sub").textContent, /saved/);
+});
+
+test("a stale copy is filed under the repo it's about, search results included", () => {
+  const { panel } = setup({});
+  assert.equal(panel.fn.repoOfUrl("https://api.github.com/repos/o/r/issues?page=2"), "o/r");
+  assert.equal(panel.fn.repoOfUrl("https://api.github.com/search/issues?q=" + encodeURIComponent("repo:o/r is:issue crash")), "o/r");
+  assert.equal(panel.fn.repoOfUrl("https://api.github.com/users/ada"), null);
 });
 
 test("responses survive reloading the extension or restarting Chrome (chrome.storage.local), for 3 days", async () => {

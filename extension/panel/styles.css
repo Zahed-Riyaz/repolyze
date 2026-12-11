@@ -876,17 +876,6 @@ kbd {
 .starter-chip:disabled { opacity: 0.6; }
 .chat-setup-btn { margin-top: 4px; }
 
-/* Ollama setup card */
-.ollama-guide {
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
-  border-radius: var(--r-lg);
-  background: var(--warning-subtle);
-  font-size: 13px;
-}
-.ollama-guide-header { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 4px; }
-.ollama-guide-header .icon { color: var(--warning); }
-.ollama-guide-desc { margin: 0 0 10px; color: var(--fg-muted); }
 .cmd-block { margin-bottom: 8px; }
 .cmd-os { display: block; margin-bottom: 3px; font-size: 11px; color: var(--fg-muted); }
 .cmd-row { display: flex; align-items: center; gap: 6px; }
@@ -914,8 +903,6 @@ kbd {
   color: var(--fg-muted);
 }
 .copy-btn:hover { color: var(--fg); border-color: var(--border-strong); }
-.ollama-guide-link, .ollama-guide-ready { margin: 8px 0 0; font-size: 12px; color: var(--fg-muted); }
-.ollama-guide-ready { color: var(--success); }
 
 /* ── Settings ────────────────────────────────────────────────────────────── */
 .sp-active-badge {
@@ -994,20 +981,10 @@ kbd {
   color: var(--fg-muted);
 }
 .pill-tag.tag-free  { background: var(--success-subtle); color: var(--success); }
-.pill-tag.tag-local { background: var(--accent-subtle); color: var(--accent); }
 
 .sp-input-row { display: flex; gap: 6px; margin-bottom: 12px; }
 .sp-toggle { flex-shrink: 0; min-width: 58px; }
 .sp-text-input { margin-bottom: 12px; }
-
-.sp-ollama-note {
-  margin-bottom: 12px;
-  padding: 8px 10px;
-  border-radius: var(--r-md);
-  background: var(--accent-subtle);
-  font-size: 12px;
-  color: var(--fg-muted);
-}
 
 .sp-get-token { margin-bottom: 12px; justify-content: space-between; color: var(--accent); text-decoration: none !important; }
 .sp-get-token .icon:first-child { color: var(--accent); }
@@ -1271,20 +1248,38 @@ a.cite:hover code { background: var(--accent-subtle); }
 .brief-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; margin-top: 8px; }
 .brief-chips .add { color: var(--success); } .brief-chips .del { color: var(--danger); }
 .brief-chips a.ticket-kind:hover { color: var(--accent-ink); text-decoration: none; }
-.brief-ticket .pr-branch { margin-top: 8px; font-family: var(--mono); font-size: 11px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.brief-ticket .pr-branch b { color: var(--fg-muted); font-weight: 500; }
+.brief-ticket .pr-branch, .verdict .pr-branch { margin-top: 8px; font-family: var(--mono); font-size: 11px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief-ticket .pr-branch b, .verdict .pr-branch b { color: var(--fg-muted); font-weight: 500; }
 
-/* Below the verdict, one guided path: a violet-to-cyan rail with a node at each section */
-.brief-rail { position: relative; padding-left: 22px; }
-.brief-rail::before { content: ""; position: absolute; left: 6px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 60%, transparent), color-mix(in srgb, var(--brand-cyan) 35%, transparent)); }
-.brief-rail > * { position: relative; margin-bottom: 20px; }
-.brief-rail > *:last-child { margin-bottom: 4px; }
-.brief-rail > *::before { content: ""; position: absolute; left: -21px; top: 4px; width: 10px; height: 10px; border-radius: 50%;
-  background: var(--bg); border: 2px solid var(--accent); box-sizing: border-box; }
-.brief-rail > .brief-ask::before { border-color: var(--brand-cyan); }
+/* Below the lead tile, each section is a card whose first child is a tinted header band (Ask in cyan).
+   The issue brief's bands are numbered steps (is-numbered); the PR brief's sections are reference, so not */
+.brief-rail { display: flex; flex-direction: column; gap: 12px; }
+.brief-rail > * { --step: var(--accent); margin: 0; padding: 0 12px 12px; border-radius: 12px; overflow: hidden;
+  border: 1px solid var(--border); background: var(--surface); box-shadow: var(--surface-shadow); }
+.brief-rail > .brief-ask { --step: var(--brand-cyan); border-color: color-mix(in srgb, var(--brand-cyan) 35%, var(--border)); }
+.brief-rail > * > :first-child { display: flex; align-items: center; gap: 10px; margin: 0 -12px 10px; padding: 9px 12px;
+  border-bottom: 1px solid var(--hairline); background: color-mix(in srgb, var(--step) 8%, transparent); }
+.brief-rail > * > :first-child .section-title { margin: 0; flex: 1; }
+.brief-rail > * > h2.section-title:first-child { margin: 0 -12px 10px; }
+.brief-rail.is-numbered { counter-reset: rail; }
+.brief-rail.is-numbered > * { counter-increment: rail; }
+.brief-rail.is-numbered > * > :first-child::before { content: counter(rail); flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; background: var(--step); }
+.brief-rail.is-numbered > .brief-ask > :first-child::before { color: var(--bg); }
+.brief-rail .flow-step:last-of-type { border-bottom: none; }
+.brief-rail .flow-num { border: none; color: var(--fg-muted); font-weight: 700; }
+
+/* A brief's lead tile (issue and PR): the verdict in small capitals, the issue under it, the next step boxed */
+#brief-body > .verdict, #pr-brief-body > .verdict { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px; margin-bottom: 12px;
+  background: color-mix(in srgb, var(--tone) 10%, var(--surface)); }
+#brief-body > .verdict .hero-top, #pr-brief-body > .verdict .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#brief-body > .verdict .verdict-line, #pr-brief-body > .verdict .verdict-line { font-size: 11px; }
+#brief-body > .verdict .verdict-line strong, #pr-brief-body > .verdict .verdict-line strong { letter-spacing: 1.1px; text-transform: uppercase; }
+#brief-body > .verdict .hero-num, #pr-brief-body > .verdict .hero-num { flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--accent-ink); }
+#brief-body > .verdict .brief-title, #pr-brief-body > .verdict .brief-title { font-size: 16px; font-weight: 700; line-height: 1.3; }
+#brief-body > .verdict .brief-by, #brief-body > .verdict .brief-chips, #pr-brief-body > .verdict .brief-by, #pr-brief-body > .verdict .brief-chips, #pr-brief-body > .verdict .pr-branch { margin-top: 0; }
+#brief-body > .verdict .verdict-next, #pr-brief-body > .verdict .verdict-next { margin-top: 4px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 60%, transparent); }
 .brief-rail .section-title, .brief-rail .section-head .section-title { margin: 0 0 8px; font-size: 12.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--fg); }
-.brief-rail .section-head { margin-bottom: 8px; }
 .brief-rail .section-head .section-title { margin: 0; }
 
 .availability { --tone: var(--success); --tone-subtle: var(--success-subtle); border: none; border-left: 2px solid var(--tone); border-radius: 0; padding: 2px 0 2px 12px; background: none; }
@@ -1563,7 +1558,7 @@ a.cite:hover code { background: var(--accent-subtle); }
 .file-why { font-size: 11.5px; color: var(--fg-subtle); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .file-dir { font-family: var(--mono); font-size: 11.5px; color: var(--fg-subtle); }
 
-/* Who to ask: one chip per person or team */
+/* Contributors involved: one chip per person or team */
 .people-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .person-chip {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 10px 2px 3px;
@@ -1575,6 +1570,13 @@ a.cite:hover code { background: var(--accent-subtle); }
 .chip-avatar.team { display: inline-grid; place-items: center; color: var(--fg-muted); }
 .person-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .person-chip-why { flex-shrink: 0; font-size: 11px; color: var(--fg-subtle); }
+/* Their role in the organization (owner, member, collaborator; code owner), as a small violet tag */
+.person-chip-why.role-tag { padding: 0 6px; border-radius: 99px; background: var(--accent-subtle); color: var(--accent-ink); font-weight: 600; }
+/* A PR they opened for the issue: green open, violet merged, grey closed */
+.person-chip-why.pr-tag { padding: 0 6px; border-radius: 99px; font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
+.pr-tag.is-open { background: var(--success-subtle); color: var(--success); }
+.pr-tag.is-merged { background: var(--accent-subtle); color: var(--accent-ink); }
+.pr-tag.is-closed { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg-subtle); }
 .person-chip-why.tone-good { color: var(--success); }
 .person-chip-why.tone-bad { color: var(--danger); }
 
@@ -1618,29 +1620,32 @@ a.cite-prose.cite-unverified { color: var(--warning); text-decoration-style: das
 .section-title-note { font-weight: 400; font-size: 11.5px; color: var(--fg-subtle); margin-left: 4px; }
 
 /* ── Repo map ────────────────────────────────────────────────────────────── */
-/* The hero: How it runs, first thing on the Repo tab, with the way onto the map */
-.repo-map { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 14px 14px 13px;
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--surface)), var(--surface)); }
-.repo-map::after { content: ""; position: absolute; right: -50px; top: -70px; width: 190px; height: 190px; border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%); pointer-events: none; }
-.repo-map > * { position: relative; z-index: 1; }
-.repo-map > .btn { align-self: flex-start; }
-.map-card-head .section-title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fg); }
-.map-card-line { margin: 0; font-size: 12.5px; color: var(--fg); overflow-wrap: anywhere; }
-.map-card-line code { font-family: var(--mono); font-size: 12px; }
-.map-card-sub { margin: 0; font-size: 12px; color: var(--fg-muted); }
-.map-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 8px; }
-.map-chain code { font-family: var(--mono); font-size: 11.5px; padding: 3px 8px; border-radius: 7px; background: var(--bg); border: 1px solid var(--border-strong); color: var(--fg); }
-.map-chain code.is-start { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, var(--border-strong)); }
-.map-chain .map-arrow { color: var(--fg-subtle); }
-.map-card-actions { display: flex; gap: 6px; margin-top: 2px; }
-.map-card-actions .btn { padding: 6px 12px; font-size: 12.5px; }
-.map-card-actions .btn-primary { box-shadow: 0 4px 14px -6px var(--accent); }
+/* How it runs ↗: the way onto the repo map, in the repo card beside the name.
+   A gradient border in the logo's violet → cyan, an icon tile, and where the app starts. */
+.repo-map-open { margin-left: auto; flex-shrink: 1; min-width: 0; max-width: 58%; display: flex; align-items: center; gap: 9px;
+  padding: 6px 12px 6px 6px; border-radius: var(--r-md); border: 1px solid transparent; cursor: pointer; text-align: left; color: var(--fg); font: inherit;
+  background: linear-gradient(color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface)) padding-box,
+              linear-gradient(135deg, var(--accent), var(--brand-cyan)) border-box;
+  box-shadow: 0 6px 18px -10px var(--accent); transition: transform 150ms ease, box-shadow 150ms ease; }
+.repo-map-open:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -10px var(--accent); }
+.repo-map-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.repo-map-open-icon { flex-shrink: 0; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--brand-cyan)); }
+.repo-map-open-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.repo-map-open-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.repo-map-open-sub { font-size: 11px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .repo-map-open, .repo-map-open:hover { transition: none; transform: none; } }
 
 /* The issue brief: where its files sit, and a way onto the map */
-.brief-map { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 12px; color: var(--fg-muted); }
+/* Where the issue's file sits: [map] ▶ __init__.py → YoutubeDL.py ········ Open on the map ↗ */
+.brief-map { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--hairline);
+  font-size: 12px; color: var(--fg-muted); }
 .brief-map:empty { display: none; }
-.brief-chain { font-family: var(--mono); overflow-wrap: anywhere; }
-.brief-chain strong { color: var(--fg); }
+.brief-map-icon { flex-shrink: 0; color: var(--accent); }
+.brief-chain, .brief-map-note { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; }
+.brief-map code { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); color: var(--fg-muted); }
+.brief-map code.is-start { color: var(--success); }
+.brief-map code.is-file { color: var(--fg); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.brief-map-arrow { color: var(--fg-subtle); }
+.brief-map-open { flex-shrink: 0; margin-left: auto; }
 .sp-delete-key { margin: -6px 0 12px; }

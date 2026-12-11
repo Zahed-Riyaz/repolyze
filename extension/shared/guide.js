@@ -59,7 +59,9 @@ function testFileFor(path, blobs) {
   const hits = blobs.filter(b => b.path !== path && TEST_PATH.test(b.path) && re.test(b.path.split("/").pop()));
   // Prefer one next to the source, then unit-test folders over e2e/benchmarks, then the shortest path
   const top = dir.split("/")[0];
-  const rank = (p) => (top && p.startsWith(`${top}/`) ? 2 : 0) + (/(^|\/)(tests?|__tests__)\//.test(p) ? 1 : 0) - (/(^|\/)(e2e|bench|benchmarks?|examples?)\//.test(p) ? 1 : 0);
+  // …after one in the file's own language (db.py → test_db.py, not a db.test.ts elsewhere)
+  const lang = (p) => (p.match(/\.([A-Za-z0-9]+)$/)?.[1] || "").toLowerCase().replace(/^(?:[cm]?[jt]sx?)$/, "js");
+  const rank = (p) => (lang(p) === lang(path) ? 4 : 0) + (top && p.startsWith(`${top}/`) ? 2 : 0) + (/(^|\/)(tests?|__tests__)\//.test(p) ? 1 : 0) - (/(^|\/)(e2e|bench|benchmarks?|examples?)\//.test(p) ? 1 : 0);
   hits.sort((a, b) => rank(b.path) - rank(a.path) || a.path.length - b.path.length);
   return hits[0]?.path || null;
 }
