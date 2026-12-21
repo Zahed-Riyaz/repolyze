@@ -8,6 +8,8 @@
     "eval": "node eval/run.js",
     "eval:repos": "node eval/answers/fetch-repos.js",
     "eval:answers": "node eval/answers/run.js",
+    "eval:unseen:repos": "node eval/unseen/fetch.js",
+    "eval:unseen": "node eval/unseen/run.js",
     "package": "cd extension && rm -f ../repolyze.zip && zip -X -r -q ../repolyze.zip . -x '.*' && cd .. && unzip -l repolyze.zip | tail -1"
   },
   "engines": {

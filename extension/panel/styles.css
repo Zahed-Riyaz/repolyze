@@ -850,6 +850,13 @@ ul { list-style: none; margin: 0; padding: 0; }
 #send-btn:disabled { opacity: 0.4; }
 
 .composer-hint { margin: 6px 2px 0; font-size: 11px; color: var(--fg-subtle); }
+.composer-hint strong { font-weight: 600; color: var(--accent-ink); }
+
+/* Before a private repo's code goes to an AI provider */
+.private-note { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: var(--r-md); background: var(--warning-subtle); font-size: 12px; }
+.private-note[hidden] { display: none; }
+.private-note p { margin: 0 0 8px; }
+.private-note-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 kbd {
   padding: 0 4px;
   border-radius: 4px;
@@ -1180,6 +1187,7 @@ kbd {
 /* Citations checked against what was read */
 .citation-note { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 0; font-size: 12px; color: var(--warning); }
 .citation-note .icon { margin-top: 2px; flex-shrink: 0; }
+.note-files { padding: 0; border: none; background: none; color: var(--accent-ink); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .citation-note code { font-size: 11px; padding: 0 4px; border-radius: 4px; background: var(--warning-subtle); }
 a.cite.cite-unverified code, .cite-unread code {
   color: var(--warning);

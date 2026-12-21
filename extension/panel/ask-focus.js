@@ -162,7 +162,7 @@ async function buildFocusedContext(repo, item, question, previousQuestion, onSta
     seedFiles: fileSources.filter(f => f.confidence !== "low").map(f => f.path),
     budgetShare: 0.85,
   });
-  return { context: `${issueFocusContext(item.brief)}\n\n${retrieved.context}`, sources: retrieved.sources, ref: retrieved.ref, cite: null, focus };
+  return { context: `${issueFocusContext(item.brief)}\n\n${retrieved.context}`, sources: retrieved.sources, ref: retrieved.ref, cite: null, focus, key: retrieved.key };
 }
 
 // ── Starter questions ────────────────────────────────────────────────────────

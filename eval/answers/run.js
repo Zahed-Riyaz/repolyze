@@ -82,8 +82,8 @@ async function runQuestion({ q, pin, cloud, options = {} }) {
     const previousQuestion = [...history].reverse().find(m => m.role === "user")?.text;
     const question = q.turns[q.turns.length - 1];
 
-    const { context, sources, outlines = [] } = await panel.fn.buildChatContext(repo, question, previousQuestion, () => {}, options);
-    const { system, contents } = panel.fn.buildChatPrompt({ repo, context, question, history, historyBudget: Math.floor(panel.fn.contextBudget() * 0.25) });
+    const { context, sources, outlines = [], key = null } = await panel.fn.buildChatContext(repo, question, previousQuestion, () => {}, options);
+    const { system, contents } = panel.fn.buildChatPrompt({ repo, context, question, history, key, historyBudget: Math.floor(panel.fn.contextBudget() * 0.25) });
     const answer = await panel.fn.callAIStreaming(contents, () => {}, { system });
     const latencyMs = Date.now() - t0;
 

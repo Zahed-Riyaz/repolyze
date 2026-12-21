@@ -1158,6 +1158,11 @@ function handleMapTabMessage(msg) {
 async function featurePickWithAI(question, found, index) {
   if (!aiConfigured()) return { error: "no-ai" };
   if (!index.length) return { picks: [] };
+  const repo = currentRepo;
+  if (!(await aiAllowedFor(repo))) { // a private repo: asked for in Ask, nothing sent
+    if (currentRepo === repo) { switchTab("chat"); showPrivateNote(repo); }
+    return { error: "private" };
+  }
   const reply = await callAIStreaming([{ role: "user", parts: [{ text: featurePickPrompt(question, found, index) }] }],
     () => {}, { system: FEATURE_PICK_SYSTEM, temperature: 0 });
   return { picks: parseFeaturePicks(reply, index.length) };

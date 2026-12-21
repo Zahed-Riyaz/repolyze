@@ -391,16 +391,31 @@ function longPanel(ai) {
 const pickOf = (body) => body.messages.find(m => m.role === "user").content;
 const numberOf = (prompt, name) => +prompt.split("\n").find(l => l.includes(` ${name}(`)).split(".")[0];
 
-test("functionIndex numbers what long files define: top-level first, files taking turns, names and docs but no code, capped", () => {
+test("functionIndex numbers what long files define, file by file in code order: names and docs but no code, capped", () => {
   const entries = (path, text) => ({ path, entries: plain(pure.outline(text, path).entries) });
   const a = entries("a.py", 'class Store:\n    def save(self, row):\n        """Writes a row."""\n        return row\n\ndef load(path):\n    return path\n');
   const b = entries("b.py", "def run(job):\n    secret_body = 1\n    return job\n");
   const index = plain(pure.functionIndex([a, b]));
-  assert.deepEqual(index.map(e => [e.n, e.path, e.name]), [[1, "a.py", "Store"], [2, "b.py", "run"], [3, "a.py", "load"], [4, "a.py", "save"]]);
-  assert.match(index[3].line, /^method Store\.save\(self, row\) — Writes a row\.$/);
+  assert.deepEqual(index.map(e => [e.n, e.path, e.name]), [[1, "a.py", "Store"], [2, "a.py", "save"], [3, "a.py", "load"], [4, "b.py", "run"]]);
+  assert.match(index[1].line, /^method Store\.save\(self, row\) — Writes a row\.$/);
   assert.ok(!index.some(e => e.line.includes("secret_body")), "code is never listed");
   assert.equal(pure.functionIndex([a, b], { maxEntries: 2 }).length, 2);
-  assert.equal(pure.functionIndex([a, b], { maxChars: 40 }).length, 1);
+  assert.ok(pure.functionIndex([a, b], { maxChars: 60 }).length < 4);
+  assert.equal(pure.functionPickPrompt({ owner: "o", repo: "r" }, "q", null, index).match(/a\.py/g).length, 1, "each path is written once");
+});
+
+test("functionIndex: a file of many small classes can't crowd out the methods that do the work", () => {
+  const entries = (path, text) => ({ path, entries: plain(pure.outline(text, path).entries) });
+  const errors = entries("errors.py", Array.from({ length: 150 }, (_, i) => `class Problem${i}(Exception):\n    """Something specific went wrong, number ${i}."""\n`).join("\n"));
+  const long = (name) => `    def ${name}(self, item):\n${"        self.count += 1\n".repeat(40)}`;
+  const small = Array.from({ length: 80 }, (_, i) => `    def option_number_${i}(self):\n        return ${i}\n`).join("\n");
+  const client = entries("client.py", `class Client:\n${small}\n${long("deliver")}`);
+  const index = plain(pure.functionIndex([errors, client], { maxChars: 3000 }));
+  assert.ok(index.some(e => e.name === "deliver"), "the long method is listed");
+  assert.ok(index.some(e => e.path === "errors.py"), "every file is on the list");
+  assert.ok(pure.functionPickPrompt({ owner: "o", repo: "r" }, "q", null, index).length < 3200);
+  // A word from the question keeps a short function on the list too
+  assert.ok(plain(pure.functionIndex([errors, client], { maxChars: 3000, terms: ["number_79"] })).some(e => e.name === "option_number_79"));
 });
 
 test("parseFunctionPicks keeps numbers on the list, in order, at most 8; tolerates fences and objects", () => {
@@ -420,7 +435,7 @@ test("a long file: the function the model picks is sent though its name shares n
   // The request: instructions in the system slot, temperature 0, names only
   assert.equal(calls[0].temperature, 0);
   assert.match(calls[0].messages.find(m => m.role === "system").content, /ONLY a JSON array of up to 8 numbers/);
-  assert.match(pickOf(calls[0]), /\d+\. app\/views\.py: function accept_entry\(request\) — Entry point for new work\./);
+  assert.match(pickOf(calls[0]), /In app\/views\.py:\n[\s\S]*\d+\. function accept_entry\(request\) — Entry point for new work\./);
   assert.ok(!pickOf(calls[0]).includes("prepare(request"), "no code in the request");
   assert.ok(pickOf(calls[0]).length < 2000);
 });
@@ -455,6 +470,22 @@ test("picked functions that can't all fit: the first pick wins", () => {
   const r = plain(pure.extractSnippets(text, terms, 9000, ["accept_entry", "upload_report"], "app/views.py"));
   assert.ok(r.ranges.some(x => x.start <= LONG_AT && x.end >= LONG_AT + 50), JSON.stringify(r.ranges));
 });
+
+test("a file that fits its share stays whole when functions are picked in a longer one", async () => {
+  // Its text fits half the code budget; with line numbers counted it doesn't quite
+  const SNUG = Array.from({ length: 32 }, (_, i) => `def step_${i}(x):\n${`    x += 1  # ${"-".repeat(28)}\n`.repeat(4)}    return x\n`).join("");
+  const { panel, calls } = repoPanelWithSnug(SNUG);
+  const { sources } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, LONG_Q, null, () => {}, { files: ["app/views.py", "app/snug.py"] });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(plain(sources.filter(s => s.path === "app/snug.py").map(s => [s.start, s.end])), [[1, SNUG.split("\n").length]]);
+});
+function repoPanelWithSnug(snug) {
+  const calls = [];
+  const tree = { ...LONG_TREE, tree: [...LONG_TREE.tree, { type: "blob", path: "app/snug.py", size: snug.length }] };
+  const env = repoPanel({ raw: { "README.md": "# App", "app/views.py": LONG, "app/snug.py": snug }, routes: { "/git/trees/HEAD?recursive=1": tree },
+    ai: async (url, init) => { const body = JSON.parse(init.body); calls.push(body); return sseReply(`[${numberOf(pickOf(body), "accept_entry")}]`); } });
+  return { ...env, calls };
+}
 
 test("sharesForPicks: the files being cut pool their shares and the picked functions are paid for first, in order", () => {
   const f = (size, weight = 1) => ({ size, weight });
@@ -659,4 +690,154 @@ test("when the picker says the README is enough, the manifest that named the ent
   const files = [...new Set(plain(sources).map(s => s.path))];
   assert.ok(files.includes("package.json"), files.join(", "));
   assert.equal(plain(sources).find(s => s.path === "package.json").via, "entry");
+});
+
+// ── Key code: what the answer should be built around ─────────────────────────
+const ADAPTERS = [
+  "class HTTPAdapter:",
+  "    def __init__(self):",
+  "        self.pool = None",
+  "",
+  "    def send(self, request):",
+  "        conn = self.get_connection(request)",
+  "        raw = conn.urlopen(request)",
+  "        return self.build_response(request, raw)",
+  "",
+  "    def get_connection(self, request):",
+  "        return self.pool",
+  "",
+  "    def build_response(self, request, raw):",
+  "        return self.make_headers(raw)",
+  "",
+  "    def make_headers(self, raw):",
+  "        return dict(raw)",
+  "",
+  "    def close(self):",
+  "        self.pool = None",
+].join("\n");
+const whole = (text) => [{ start: 1, end: text.split("\n").length }];
+
+test("keyCode: explaining a whole file lists only what the model picked or the question names, never the file's name matches", () => {
+  const terms = pure.queryTerms("@src/adapters.py how does the adapter work?");
+  const file = (strong = []) => [{ path: "src/adapters.py", text: ADAPTERS, ranges: whole(ADAPTERS), strong }];
+  assert.deepEqual(plain(pure.keyCode(file(), terms)), [], "'adapter' is the file's own name: no list");
+  const picked = plain(pure.keyCode(file(["build_response", "send"]), terms));
+  assert.deepEqual(picked.map(k => k.name), ["HTTPAdapter.build_response", "HTTPAdapter.send"]);
+  assert.deepEqual(picked[1], { name: "HTTPAdapter.send", path: "src/adapters.py", line: 5 });
+  assert.deepEqual(plain(pure.keyCode(file(["__init__"]), terms)), [], "constructors are left out even when named");
+  const oauth = "class OAuth2:\n    pass\n\nclass PasswordForm:\n    pass";
+  assert.deepEqual(plain(pure.keyCode([{ path: "security/oauth2.py", text: oauth, ranges: whole(oauth), strong: ["oauth2"] }], pure.queryTerms("@oauth2.py how does it work?"))), [],
+    "naming the file isn't naming the class that shares its name");
+});
+
+test("keyCode: question words in names rank first, a strong name first of all, only what was sent counts, ≤ 6", () => {
+  const text = ["def build_response(r):", "    return r", "", "def get_connection(p):", "    return p", "", "def response_hook(r):", "    return r"].join("\n");
+  const terms = pure.queryTerms("how is the response built");
+  const sent = (ranges, strong = []) => plain(pure.keyCode([{ path: "lib/http.py", text, ranges, strong }], terms)).map(k => k.name);
+  assert.deepEqual(sent(whole(text)), ["build_response", "response_hook"]);
+  assert.deepEqual(sent([{ start: 4, end: 8 }]), ["response_hook"], "build_response's definition wasn't sent");
+  assert.equal(sent(whole(text), ["get_connection"])[0], "get_connection");
+  const many = Array.from({ length: 10 }, (_, i) => `def response_${i}():\n    return ${i}\n`).join("\n");
+  assert.equal(pure.keyCode([{ path: "m.py", text: many, ranges: whole(many) }], terms).length, 6);
+  assert.deepEqual(plain(pure.keyCode([{ path: "README.md", text: "# response", ranges: [{ start: 1, end: 1 }] }], terms)), []);
+});
+
+test("keyCode: the repo's own name names everything in it, so it doesn't count; followed files weigh less", () => {
+  const text = ["def request(m):", "    return m", "", "def merge_settings(a, b):", "    return a"].join("\n");
+  const terms = pure.queryTerms("how does requests merge settings");
+  assert.deepEqual(plain(pure.keyCode([{ path: "api.py", text, ranges: whole(text) }], terms, "requests")).map(k => k.name), ["merge_settings"]);
+  const a = "def merge_settings(a):\n    return a", b = "def merge_defaults(a):\n    return a";
+  const both = pure.keyCode([{ path: "b.py", text: b, ranges: whole(b), weight: 0.6 }, { path: "a.py", text: a, ranges: whole(a) }], terms);
+  assert.deepEqual(plain(both).map(k => k.name), ["merge_settings", "merge_defaults"]);
+});
+
+test("buildChatContext returns the key code from what it sent", async () => {
+  const gh = githubMock({ "": json({ default_branch: "main" }), "/git/trees/HEAD": json({ tree: [{ path: "src/adapters.py", type: "blob", size: ADAPTERS.length }] }) }, { raw: { "src/adapters.py": ADAPTERS } });
+  const panel = loadPanel({ fetch: gh.fetch });
+  const { key } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "How does @src/adapters.py build the response?", null);
+  assert.deepEqual(plain(key), [{ name: "HTTPAdapter.build_response", path: "src/adapters.py", line: 13 }]);
+});
+
+test("buildChatContext: a file the question names isn't a word to match in the other files read", async () => {
+  const main = "from .models import OAuth2\n\ndef login(form):\n    return OAuth2(form)\n";
+  const models = "class OAuth2:\n    def __init__(self, f):\n        self.f = f\n";
+  const gh = githubMock({ "": json({ default_branch: "main" }), "/git/trees/HEAD": json({ tree: [
+    { path: "pkg/oauth2.py", type: "blob", size: main.length }, { path: "pkg/models.py", type: "blob", size: models.length }] }) },
+  { raw: { "pkg/oauth2.py": main, "pkg/models.py": models } });
+  const panel = loadPanel({ fetch: gh.fetch });
+  const { sources, key } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "@pkg/oauth2.py how does it work?", null);
+  assert.ok(plain(sources).some(s => s.path === "pkg/models.py"), "the import was followed");
+  assert.deepEqual(plain(key), []);
+});
+
+// ── Re-ranking by what's inside ──────────────────────────────────────────────
+const JOBS = [
+  '"""Views for submissions and jobs."""',
+  "def challenge_submission(request, challenge_id):",
+  '    """A participant uploads a submission to a challenge phase."""',
+  "    publish_submission_message(request.data)",
+  "def leaderboard(request):",
+  "    return []",
+].join("\n");
+
+test("contentScore: a question word in a function name 3, in a doc line or the header 2, each word once; filler doesn't count", () => {
+  const terms = pure.queryTerms("What happens when a participant uploads a submission?");
+  // submission: in a name (3); participant, upload: in a doc line (2 each); "happens" is filler
+  assert.equal(pure.contentScore(JOBS, "apps/jobs/views.py", terms), 7);
+  assert.equal(pure.contentScore("x = 1", "a.py", terms), 0);
+  // Other languages: definition lines stand in for the outline
+  assert.equal(pure.contentScore("func uploadSubmission() {}", "jobs.go", terms), 6);
+});
+
+test("rerankByContent: files whose code matches rise above files whose name only looks right; unread files keep their place after", () => {
+  const ranked = [
+    { path: "scripts/submission_worker.py", score: 3, size: 100 },
+    { path: "apps/jobs/views.py", score: 0.5, size: 9000 },
+    { path: "apps/other.py", score: 0.2, size: 100 },
+  ];
+  const files = [{ path: "scripts/submission_worker.py", text: "def main():\n    pass" }, { path: "apps/jobs/views.py", text: JOBS }];
+  const out = plain(pure.rerankByContent(ranked, files, pure.queryTerms("a participant uploading a submission")));
+  assert.deepEqual(out.map(r => r.path), ["apps/jobs/views.py", "scripts/submission_worker.py", "apps/other.py"]);
+  assert.equal(out[2].content, undefined, "not read, not scored");
+});
+
+test("rerankPool: the best path matches, then the biggest code files of the folders the matches gather in (their migrations count as evidence)", () => {
+  const ranked = [
+    { path: "scripts/submission_worker.py", score: 3, size: 100 },
+    { path: "apps/jobs/migrations/0001_submission.py", score: 3, size: 100 },
+    { path: "apps/jobs/migrations/0002_submission_file.py", score: 3, size: 100 },
+    { path: "apps/jobs/views.py", score: 0, size: 9000 },
+    { path: "apps/jobs/urls.py", score: 0, size: 300 },
+    { path: "apps/web/views.py", score: 0, size: 99999 },
+  ];
+  const wanted = (r) => !/migrations/.test(r.path);
+  const pool = plain(pure.rerankPool(ranked, wanted, { size: 4, first: ["src/hit.py"] }));
+  assert.deepEqual(pool, ["src/hit.py", "scripts/submission_worker.py", "apps/jobs/views.py", "apps/jobs/urls.py"]);
+});
+
+test("Ask: when the picker fails, a file whose name says nothing but whose code answers is read; a private repo reads fewer; nothing extra is read when it replies", async () => {
+  const many = Array.from({ length: 30 }, (_, i) => `src/zz/mod${i}.py`);
+  // Nothing in the name of views.py; its folder's migrations name submissions
+  const tree = { tree: [...TREE.tree, { path: "apps/jobs/views.py", type: "blob", size: 9000 },
+    { path: "apps/jobs/migrations/0001_submission_upload.py", type: "blob", size: 100 },
+    ...many.map(path => ({ path, type: "blob", size: 100 }))] };
+  const raw = { ...RAW, "apps/jobs/views.py": JOBS, ...Object.fromEntries(many.map(p => [p, "x = 1"])) };
+  for (const [priv, replies] of [[false, false], [true, false], [false, true]]) {
+    const gh = githubMock({ "": { default_branch: "main", private: priv }, "/git/trees/HEAD?recursive=1": tree,
+      ...Object.fromEntries(Object.entries(raw).map(([p, text]) => [`/contents/${p}`, { content: Buffer.from(text).toString("base64"), encoding: "base64" }])),
+    }, { raw, ai: async () => (replies ? sseReply('["apps/jobs/views.py"]') : new Response("busy", { status: 503 })) });
+    const panel = loadPanel({ fetch: gh.fetch });
+    panel.setRepo();
+    panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"`);
+    if (priv) panel.setToken("tok");
+    const { sources } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "What happens when a participant uploads a submission?", null);
+    assert.ok(sources.some(s => s.path === "apps/jobs/views.py"));
+    if (replies) assert.ok(gh.rawCalls.length <= 8, `only the picked file and the docs are read (${gh.rawCalls.length})`);
+    else if (!priv) {
+      assert.ok(gh.rawCalls.length <= 28 + 8, `reads are capped (${gh.rawCalls.length})`);
+    } else {
+      const reads = gh.apiCalls.filter(c => c.startsWith("/contents/")).length;
+      assert.ok(reads <= 8 + 5, `a private repo pays per read, so it reads fewer (${reads})`);
+    }
+  }
 });

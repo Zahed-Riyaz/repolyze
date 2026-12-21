@@ -239,12 +239,14 @@
             <ul id="file-suggest" class="file-suggest" role="listbox" aria-label="Files" hidden></ul>
             <!-- "About #123" — set from a brief; answers are grounded in that item (ask-focus.js) -->
             <div id="chat-focus" class="chat-focus" hidden></div>
+            <!-- A private repo's code waits here for an OK before it goes to an AI provider -->
+            <div id="private-note" class="private-note" role="alert" hidden></div>
             <div id="chat-input-container">
               <textarea id="chat-input" rows="1" placeholder="Ask about this repo…" aria-autocomplete="list" aria-controls="file-suggest"></textarea>
               <button id="send-btn" title="Send" aria-label="Send"><svg class="icon"><use href="#i-send"/></svg></button>
               <button id="stop-btn" title="Stop (Esc)" aria-label="Stop the answer" hidden><span class="stop-square"></span></button>
             </div>
-            <p class="composer-hint"><kbd>@</kbd> a file · <kbd>⇧</kbd><kbd>⏎</kbd> new line</p>
+            <p class="composer-hint"><strong>Mention files for best results!</strong> Type <kbd>@</kbd> to add one · <kbd>⇧</kbd><kbd>⏎</kbd> new line</p>
           </div>
         </section>
 

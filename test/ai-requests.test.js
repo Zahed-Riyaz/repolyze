@@ -64,6 +64,18 @@ test("the chat prompt puts context first and the question last, with rules in th
   assert.ok(!last.includes("cite it inline"), "instructions aren't mixed into the data");
 });
 
+test("the key code the retrieval found is named right after the question, else a reminder to name the code that does the work", () => {
+  const key = [{ name: "HTTPAdapter.send", path: "src/adapters.py", line: 612 }, { name: "build_response", path: "src/adapters.py", line: 380 }];
+  const last = pure.buildChatPrompt({ repo: { owner: "o", repo: "r" }, context: "c", question: "How does it work?", key }).contents.at(-1).parts[0].text;
+  const after = last.split("Question: How does it work?")[1];
+  assert.match(after, /`HTTPAdapter\.send` \(src\/adapters\.py:612\), `build_response` \(src\/adapters\.py:380\)/);
+  assert.match(after, /Where they bear on the question, name each/);
+  const text = pure.buildChatPrompt({ repo: { owner: "o", repo: "r" }, context: "c", question: "q", key: [] }).contents.at(-1).parts[0].text;
+  assert.match(text.split("Question: q")[1], /^\n\nName the functions and classes in the excerpts that do the work/);
+  assert.ok(pure.buildChatPrompt({ repo: { owner: "o", repo: "r" }, context: "c", question: "q" }).contents.at(-1).parts[0].text.endsWith("Question: q"),
+    "a prompt not built from buildChatContext (the map, a PR) gets nothing added");
+});
+
 test("chat history is kept newest-first within its budget, skips errors, and opens with the user", () => {
   const history = [
     { role: "user", text: "old question " + "o".repeat(3000) },
@@ -155,7 +167,8 @@ test("a chat turn sends rules as a system prompt and the question last, and carr
   assert.ok(answer, "answer request uses the chat system prompt");
   const lastUser = answer.messages.at(-1);
   assert.equal(lastUser.role, "user");
-  assert.match(lastUser.content, /^<repository_context>[\s\S]*1\| export class Timer[\s\S]*<\/repository_context>\n\nQuestion: How does the timer tick\?$/);
+  // The question comes right after the context, then only the line naming the code to cover
+  assert.match(lastUser.content, /^<repository_context>[\s\S]*1\| export class Timer[\s\S]*<\/repository_context>\n\nQuestion: How does the timer tick\?\n\n(In the excerpts, these match the question best: [^\n]*`Timer[^\n]*|Name the functions and classes in the excerpts that do the work[^\n]*)$/);
 
   requests.length = 0;
   panel.el("chat-input").value = "and where is it called?";

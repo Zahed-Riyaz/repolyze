@@ -150,7 +150,7 @@ async function clearGitHubCache(mode = null) {
 // account, your stack profile, cached responses and private repos' maps. Used by
 // Sign out and the Delete token button.
 async function forgetGitHubToken() {
-  await chrome.storage.local.remove(["githubToken", "githubUser", "stackProfile"]); // your stack edits are kept
+  await chrome.storage.local.remove(["githubToken", "githubUser", "stackProfile", "privateAiOk"]); // your stack edits are kept
   await clearGitHubCache("auth");
 }
 

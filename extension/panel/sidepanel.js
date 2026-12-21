@@ -1379,6 +1379,7 @@ async function handleChat({ files = null } = {}) {
   const item = focusedItem();
   const tag = !item ? null : item.kind === "map" ? { kind: "map" } : { kind: item.kind, number: item.number };
 
+  hidePrivateNote();
   document.getElementById("chat-starters")?.remove();
   const userTime = Date.now();
   messages.push({ role: "user", text: query, time: userTime, ...(tag ? { focus: tag } : {}) });
@@ -1424,6 +1425,7 @@ async function handleChat({ files = null } = {}) {
   let streamStarted = false;
   let fullReply = "";
   let meta = {};
+  let needsOk = false; // a private repo not yet allowed for this provider
 
   // The answer (whole, stopped or cut off) is saved and drawn with its sources
   const finish = (ending = null) => {
@@ -1442,6 +1444,8 @@ async function handleChat({ files = null } = {}) {
   };
 
   try {
+    // Nothing from a private repo is sent, not even its file list, until the user allows it
+    if (!(await aiAllowedFor(repo))) { needsOk = true; throw new Error("private repo"); }
     const previousQuestion = messages.slice(0, -1).reverse().find(m => m.role === "user")?.text;
     // Files behind the previous answer stay in play for follow-up questions
     // about the same thing (not a PR's files, which may not exist on the default branch)
@@ -1455,13 +1459,13 @@ async function handleChat({ files = null } = {}) {
       typingFiles.innerHTML = list.map(f => `<span class="source-chip${FOLLOWED.has(f.via) ? " source-followed" : ""}" title="${escapeHtml(f.path)} — ${VIA_LABEL[f.via] || ""}">${icon("file", "icon-sm")}<span>${escapeHtml(f.path.split("/").pop())}</span></span>`).join("");
       typingFiles.hidden = false;
     };
-    const { context, sources, ref, cite = null, focus = "" } = item
+    const { context, sources, ref, cite = null, focus = "", key = null } = item
       ? await buildFocusedContext(repo, item, query, previousQuestion, setStatus, previousFiles, { files, onFiles })
       : await buildChatContext(repo, query, previousQuestion, setStatus, { previousFiles, files, onFiles });
     meta = { sources, ref, ...(cite ? { cite } : {}), ...(tag ? { focus: tag } : {}) };
     if (controller.signal.aborted) throw new DOMException("Stopped", "AbortError");
     const { system, contents } = buildChatPrompt({
-      repo, context, question: query, focus,
+      repo, context, question: query, focus, key,
       history: messages.slice(0, -1),
       historyBudget: Math.floor(contextBudget() * 0.25),
     });
@@ -1486,8 +1490,8 @@ async function handleChat({ files = null } = {}) {
     }, { system, signal: controller.signal });
     finish();
   } catch (err) {
-    if (controller.signal.aborted && !fullReply) {
-      // Stopped before a word arrived: the question goes back in the box
+    if (needsOk || (controller.signal.aborted && !fullReply)) {
+      // Stopped before a word arrived, or waiting for an OK: the question goes back in the box
       messages.pop();
       if (!isStale()) {
         const userWraps = chatHistEl.querySelectorAll(".msg-wrap-user");
@@ -1495,6 +1499,7 @@ async function handleChat({ files = null } = {}) {
         input.value = query;
         autosizeChatInput();
         renderChatStarters();
+        if (needsOk) showPrivateNote(repo, { query, files });
       }
     } else if (controller.signal.aborted || fullReply) {
       // Stopped, or cut off mid-stream: keep what arrived so turns stay paired
@@ -1515,6 +1520,41 @@ async function handleChat({ files = null } = {}) {
     setChatBusy(false);
     if (!isStale()) renderChatHeader();
   }
+}
+
+// ── Private repositories ─────────────────────────────────────────────────────
+// Before anything from a private repo goes to an AI provider the user says yes,
+// once per repo and provider. Kept as `privateAiOk` ({ "o/r": ["gemini"] }) and
+// deleted with the GitHub token.
+async function aiAllowedFor(repo) {
+  if (!(await loadRepoData(repo)).private) return true;
+  const { privateAiOk } = await chrome.storage.local.get(["privateAiOk"]);
+  return !!privateAiOk?.[repoKey(repo)]?.includes(aiProvider);
+}
+
+// pending: the question waiting ({ query, files }), or null when the map tab asked
+function showPrivateNote(repo, pending = null) {
+  const provider = aiProvider, name = PROVIDER_NAMES[provider] || provider;
+  const note = document.getElementById("private-note");
+  note.innerHTML = `<p><strong>${escapeHtml(repoKey(repo))} is private.</strong> To answer, Repolyze sends your question and parts of this repo's code to ${escapeHtml(name)}, with your key. ` +
+    `${provider === "gemini" ? "On Gemini's free tier, Google may use what you send to improve its products. " : ""}Nothing has been sent yet.</p>` +
+    `<div class="private-note-actions"><button class="btn btn-primary btn-xs private-allow">Allow ${escapeHtml(name)} for this repo</button><button class="btn btn-xs private-cancel">Don't send</button></div>`;
+  note.hidden = false;
+  note.onclick = async (e) => {
+    if (e.target.closest?.(".private-cancel")) return hidePrivateNote();
+    if (!e.target.closest?.(".private-allow")) return;
+    hidePrivateNote();
+    const { privateAiOk = {} } = await chrome.storage.local.get(["privateAiOk"]);
+    const key = repoKey(repo);
+    await chrome.storage.local.set({ privateAiOk: { ...privateAiOk, [key]: [...new Set([...(privateAiOk[key] || []), provider])] } });
+    if (!pending || !isCurrentRepo(key)) return;
+    // The edited file list still applies if the question wasn't changed meanwhile
+    return handleChat({ files: document.getElementById("chat-input").value.trim() === pending.query ? pending.files : null });
+  };
+}
+
+function hidePrivateNote() {
+  document.getElementById("private-note").hidden = true;
 }
 
 // Re-asks the question behind `botWrap`; `opts.files` re-runs it on an edited file list
@@ -1687,16 +1727,18 @@ function linkifyProseCitations(html, repo, ref, sources) {
 }
 
 // A note under answers that cite code which wasn't sent to the model
-function citationNoteHtml(text, sources) {
+// editable: the answer's file list can be changed, so the note offers that too
+function citationNoteHtml(text, sources, { editable = false } = {}) {
+  const fix = editable ? ` Not quite right? <button type="button" class="note-files">Change the files it read</button>` : "";
   const { total, outOfRange, unread } = checkCitations(text, sources || []);
   const n = outOfRange.length + unread.length;
   // Code was read, but a substantial answer never points at a line of it
   if (!total && (sources || []).some(s => s.start) && (text || "").length > 400) {
-    return `<p class="citation-note">${icon("alert", "icon-sm")}<span>This answer doesn't point to specific lines, so check it against the files read before relying on it.</span></p>`;
+    return `<p class="citation-note">${icon("alert", "icon-sm")}<span>This answer doesn't point to specific lines, so check it against the files read before relying on it.${fix}</span></p>`;
   }
   if (!n) return "";
   return `<p class="citation-note">${icon("alert", "icon-sm")}<span>${n} citation${n === 1 ? "" : "s"} point${n === 1 ? "s" : ""} to code that wasn't read for this answer ` +
-    `(${[...outOfRange, ...unread].slice(0, 3).map(c => `<code>${escapeHtml(c)}</code>`).join(", ")}${n > 3 ? "…" : ""}). Open ${n === 1 ? "it" : "them"} to check before relying on ${n === 1 ? "it" : "them"}.</span></p>`;
+    `(${[...outOfRange, ...unread].slice(0, 3).map(c => `<code>${escapeHtml(c)}</code>`).join(", ")}${n > 3 ? "…" : ""}). Open ${n === 1 ? "it" : "them"} to check before relying on ${n === 1 ? "it" : "them"}.${fix}</span></p>`;
 }
 
 // ── Editing an answer's files ────────────────────────────────────────────────
@@ -1710,6 +1752,13 @@ function markSourcesEdited(row) {
 }
 
 function handleSourcesClick(e) {
+  // From the citation note: straight to adding a file (✕ on a chip leaves one out)
+  const fix = e.target.closest?.(".note-files");
+  if (fix) {
+    const list = fix.closest(".msg-wrap-bot")?.querySelector('.msg-sources[data-editable="1"]');
+    if (list) showAddFileInput(list);
+    return;
+  }
   const row = e.target.closest?.('.msg-sources[data-editable="1"]');
   if (!row) return;
   const remove = e.target.closest(".source-remove");
@@ -1853,7 +1902,7 @@ function fileSuggestKeydown(e) {
 // wasn't read.
 function appendBotFooter(wrap, time, query, meta = {}) {
   if (query) wrap.dataset.query = query;
-  if (meta.text && meta.sources?.length) wrap.insertAdjacentHTML("beforeend", citationNoteHtml(meta.text, meta.sources));
+  if (meta.text && meta.sources?.length) wrap.insertAdjacentHTML("beforeend", citationNoteHtml(meta.text, meta.sources, { editable: !!query && !meta.cite }));
   if (meta.sources?.length && !meta.cite) wrap.insertAdjacentHTML("beforeend", sourcesHtml(meta.sources, meta.ref, { editable: !!query }));
   if (!time && !query) return;
   const actions = document.createElement("div");
@@ -1987,6 +2036,7 @@ async function noteProviderRetired() {
 }
 
 async function loadChatHistory() {
+  hidePrivateNote(); // it was about the repo we left
   if (!currentRepo) return;
   const key = `chat_${currentRepo.owner}_${currentRepo.repo}`;
   const result = await chrome.storage.local.get([key]);

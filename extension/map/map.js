@@ -293,6 +293,7 @@ function renderTrace() {
   if (t.found === "ai") label = "Picked by your AI — no function mentions those words";
   const aiNote = t.aiError === "no-ai" ? "Set up an AI provider in the Repolyze side panel's Settings to search past the names."
     : t.aiError === "no-panel" ? "Open the Repolyze side panel (toolbar icon) — it holds your AI key — then try again."
+    : t.aiError === "private" ? "This repo is private, so nothing was sent. Allow your AI provider in the Repolyze side panel, then ask again."
     : t.aiError === "nothing" ? "Your AI found nothing on the list that fits." : t.aiError ? escapeHtml(t.aiError) : "";
   const steps = (t.steps || []).map((s, i) => `<li>
       <button type="button" class="fm-trace-step" data-path="${escapeHtml(s.path)}"><span class="fm-trace-n">${FM_CIRCLED(i)}</span>

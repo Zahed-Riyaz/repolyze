@@ -1,6 +1,6 @@
 # Repolyze privacy policy
 
-_Last updated: 11 December 2026_
+_Last updated: 22 December 2026_
 
 Repolyze is a Chrome extension that helps you contribute to GitHub repositories. It has **no server of its own**: everything runs in your browser. The developer collects nothing. There are no accounts, analytics, telemetry, ads or tracking, and your data is never sold or shared.
 
@@ -16,6 +16,7 @@ These are kept in Chrome's local extension storage (`chrome.storage.local`) on y
 | Your stack profile (languages and topics from your own public repositories and bio) and any edits you make to it | Showing which issues fit your skills | Refreshed daily while signed in; deleted on sign-out (your edits are kept) |
 | Copies of GitHub API responses | Saving your GitHub quota | Up to 3 days, size-capped; those read with your token are deleted on sign-out |
 | Repo maps: a repository's file paths, which files import which, file sizes, the names of functions and classes each file defines, and any one-line file descriptions written by **Explain** | Showing **How it runs** without reading the repo again | The 20 most recent repos; maps of private repos are deleted on sign-out |
+| Which private repositories you allowed to be sent to which AI provider | Asking you only once for each | Deleted when you sign out or click **Delete token**, or uninstall |
 | Settings, such as whether the guide card shows on issue pages | Remembering your choices | Until you change them or uninstall |
 
 Uninstalling the extension deletes all of it.
@@ -28,6 +29,7 @@ Repolyze sends data only to the services it needs, and only when you use them.
 - **The AI provider you choose** (Groq, Google Gemini, OpenAI or Anthropic). This happens only when you ask a question in **Ask**. What is sent:
   - your question and recent messages in that chat;
   - excerpts of the repository's files;
+  - when your question doesn't name a file: a list of the repository's file paths and sizes to choose from. No code is in that list;
   - the text of the issue or pull request you're asking about, if any;
   - when you click **Explain it** or **Explain this map**: the repo map (file paths and how the files connect);
   - when a file you ask about is too long to send whole: a numbered list of that file's function and class names, with their parameters and one-line descriptions, so the model can say which ones to read. No code is in that list;
@@ -39,7 +41,7 @@ Repolyze does **not** read your browsing history. It looks at the address of the
 
 ## Private repositories
 
-If your GitHub token can access a private repository, Repolyze can read it the same way as a public one. It maps a private repository only after you click to allow it. Its contents and its map are cached locally (deleted on sign-out). They are sent to your AI provider only if you ask about that repository in **Ask**, so if that code must not leave your organisation, don't; and avoid a free Gemini key for it (see above).
+If your GitHub token can access a private repository, Repolyze can read it the same way as a public one. It maps a private repository only after you click to allow it. Its contents and its map are cached locally (deleted on sign-out). Before anything from it is sent to an AI provider, Repolyze tells you which provider and asks you to allow it, once per repository and provider; until you do, nothing is sent. If that code must not leave your organisation, don't allow it; and avoid a free Gemini key for it (see above).
 
 ## Your control
 
