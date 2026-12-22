@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box} html,body{margin:0;overflow:clip;background:#0d1117;font-family:-apple-system,system-ui,sans-serif;color:#f0f3f6}
+#s{position:relative;overflow:clip;background:radial-gradient(circle at 1px 1px,#ffffff0a 1px,transparent 0) 0 0/20px 20px,linear-gradient(150deg,#3a2470 0%,#17122b 38%,#0d1117 62%,#10404c 100%)}
+.txt{position:absolute;display:flex;flex-direction:column;justify-content:center}
+.brand{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:650;color:#d5dae0}.brand img{height:34px}
+h1{margin:0;letter-spacing:-.03em;line-height:1.08;font-weight:750}
+h1 b{background:linear-gradient(90deg,#c4b5fd,#67e8f9);-webkit-background-clip:text;color:transparent}
+p{margin:0;color:#b6bec8;line-height:1.4}
+.fr{position:absolute;overflow:clip;border-radius:16px;background:#0d1117;box-shadow:0 40px 90px -20px #000,0 0 0 1px #8b5cf666}
+.fr iframe{border:0;transform-origin:0 0;display:block}
+</style></head><body><div id="s"></div><script>
+const $=id=>document.getElementById(id);
+window.__openTab=url=>{$("mapf").src=url;};
+// The frames stay in the document between shots; only the layout around them changes
+document.body.insertAdjacentHTML("beforeend",'<div class="fr" id="pf"><iframe id="panelf"></iframe></div><div class="fr" id="mf"><iframe id="mapf"></iframe></div>');
+const place=(id,o)=>{const e=$(id);e.style.display=o?"block":"none";if(!o)return;const f=e.firstChild;Object.assign(e.style,{left:o.x+"px",top:o.y+"px",width:o.w*o.z+"px",height:o.h*o.z+"px"});Object.assign(f.style,{width:o.w+"px",height:o.h+"px",transform:`scale(${o.z})`});};
+window.shot=({w,h,html,panel,map})=>{const s=$("s");s.style.width=w+"px";s.style.height=h+"px";s.innerHTML=html;place("pf",panel);place("mf",map);};
+</script></body></html>

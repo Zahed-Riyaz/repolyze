@@ -5,7 +5,8 @@
   "scripts": {
     "shots": "node shots.js",
     "warm": "node record.js",
-    "record": "REC=1 node record.js && cd frames && ffmpeg -v error -y -f concat -i list.txt -vf fps=30,format=yuv420p -c:v libx264 -crf 17 -preset slow -movflags +faststart ../repolyze-demo.mp4"
+    "store": "node store.js",
+    "record": "REC=1 node record.js && cd frames && ${FFMPEG:-/opt/homebrew/bin/ffmpeg} -v error -y -f concat -i list.txt -vf fps=30,format=yuv420p -c:v libx264 -crf 17 -preset slow -movflags +faststart ../silent.mp4 && cd .. && python3 sfx.py"
   },
   "dependencies": { "puppeteer-core": "^25.19.0" }
 }

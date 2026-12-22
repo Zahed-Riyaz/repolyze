@@ -12,7 +12,7 @@ async function startCast(page, dir) {
     cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
   });
   await cdp.send("Page.startScreencast", { format: "jpeg", quality: 95, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 });
-  return { async stop() {
+  return { start: () => frames[0].t, async stop() {
     await cdp.send("Page.stopScreencast");
     const end = Date.now() / 1000;
     const lines = frames.map((f, i) => `file '${f.name}'\nduration ${((frames[i + 1]?.t ?? end) - f.t).toFixed(4)}`);

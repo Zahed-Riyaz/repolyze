@@ -35,4 +35,24 @@
     runtime: { getURL: p => base + p, sendMessage: async () => { throw new Error("no receiver"); }, onMessage: ev(), id: "demo" },
     sidePanel: { open: async () => {} },
   };
+
+  // Ask: replays a recorded real answer (www/replies.json) as the provider's stream,
+  // faster than it was written. Only that question's answer: a request to pick files or functions, or any other
+  // question, fails, so nothing is made up.
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (url, init) => {
+    if (!String(url).startsWith("https://generativelanguage.googleapis.com/")) return realFetch(url, init);
+    const text = JSON.parse(init.body).contents.at(-1).parts.map(p => p.text).join("");
+    const hit = (await (await realFetch("/replies.json")).json()).find(r => text.includes("<repository_context>") && text.includes(`Question: ${r.question}`));
+    if (!hit) throw new Error("no recorded answer for this question");
+    const enc = new TextEncoder(), words = hit.answer.match(/\S+\s*/g);
+    return new Response(new ReadableStream({ async start(c) {
+      await new Promise(r => setTimeout(r, 900));
+      for (let i = 0; i < words.length; i += 3) {
+        c.enqueue(enc.encode(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: words.slice(i, i + 3).join("") }] } }] })}\n\n`));
+        await new Promise(r => setTimeout(r, 45));
+      }
+      c.close();
+    } }), { headers: { "content-type": "text/event-stream" } });
+  };
 })();
