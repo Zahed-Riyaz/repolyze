@@ -189,3 +189,10 @@ test("one common word can't make a two-word question confident: both words must 
   assert.equal(t.verdict.kind, "partial");
   assert.deepEqual(t.verdict.missing, ["scor"]);
 });
+
+test("codeFunctions ends a JS function at its closing brace, not at the next function", () => {
+  const src = "function load() {\n  return read();\n}\nconst table = buildEverything();\nregister(table);\nfunction next() {\n}\n";
+  const fns = plain(pure.codeFunctions(src, "src/load.js"));
+  assert.deepEqual(fns.map(f => [f.name, f.line]), [["load", 1], ["next", 6]]);
+  assert.equal(fns[0].body, "  return read();\n}", "top-level code after it isn't its body");
+});

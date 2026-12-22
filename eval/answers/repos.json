@@ -1,0 +1,7 @@
+[
+  { "name": "repolyze",   "owner": "Zahed-Riyaz",   "repo": "repolyze",   "sha": "9ed3f5359a938346a5683ef89667ca9aabf9151d", "lang": "js",     "licence": "own" },
+  { "name": "requests",   "owner": "psf",           "repo": "requests",   "sha": "3c7baaa05ab4aa49cc819ce3a819d260de19c157", "lang": "python", "licence": "Apache-2.0" },
+  { "name": "fastapi",    "owner": "fastapi",       "repo": "fastapi",    "sha": "05e6df7e906c3decba377c37548019973f40bf15", "lang": "python", "licence": "MIT" },
+  { "name": "evalai",     "owner": "Cloud-CV",      "repo": "EvalAI",     "sha": "30128ca50ab24a0c65e556d78199309e8ecc3eae", "lang": "python", "licence": "BSD-3-Clause" },
+  { "name": "gemini-cli", "owner": "google-gemini", "repo": "gemini-cli", "sha": "60f8082b14ffa7f10b608270232f3f57b5abbec8", "lang": "ts",     "licence": "Apache-2.0" }
+]

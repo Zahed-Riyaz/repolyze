@@ -168,6 +168,6 @@ test("a named function's definition always makes the excerpt, however many lines
   const { fn } = loadPanel();
   const noisy = Array.from({ length: 400 }, (_, i) =>
     i === 300 ? "async function pollDeviceToken(code, interval) {" : `const url${i} = "https://github.com/login"; // github github`).join("\n");
-  const ranges = plain(fn.extractSnippets(noisy, ["github", "login"], 6000, ["polldevicetoken", "github"]));
+  const ranges = plain(fn.extractSnippets(noisy, ["github", "login"], 6000, ["polldevicetoken", "github"]).ranges);
   assert.ok(ranges.some(r => r.start <= 301 && r.end >= 301), `definition line 301 kept (${JSON.stringify(ranges)})`);
 });

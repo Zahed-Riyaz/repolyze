@@ -138,33 +138,22 @@ test("signing out removes private repos' maps and keeps public ones", async () =
   assert.ok(panel.run('cacheFor("o/open").map'));
 });
 
-test("dropping an old GitHub App token drops private maps too", async () => {
-  const panel = loadPanel({ chrome: { local: { githubToken: "ghu_old", map_o_secret: { private: true }, map_o_open: {} } } });
-  await panel.fn.retireGitHubAppToken("ghu_old");
-  assert.equal(panel.chrome.storage.local.data.map_o_secret, undefined);
-  assert.ok(panel.chrome.storage.local.data.map_o_open);
-});
-
-// ── Moving from the GitHub App to an OAuth App ───────────────────────────────
-test("a token from the old GitHub App is dropped with what it read; OAuth and pasted tokens stay", async () => {
-  const panel = loadPanel({ chrome: { local: {
-    githubToken: "ghu_old", githubUser: { login: "ada" }, stackProfile: { langs: {} },
-    "gh:auth:https://api.github.com/repos/o/r": { status: 200, body: {}, time: Date.now() },
-    "gh:anon:https://api.github.com/repos/o/r": { status: 200, body: {}, time: Date.now() },
-  } } });
-  assert.equal(await panel.fn.retireGitHubAppToken("ghu_old"), "");
-  const data = panel.chrome.storage.local.data;
-  for (const k of ["githubToken", "githubUser", "stackProfile", "gh:auth:https://api.github.com/repos/o/r"]) assert.equal(data[k], undefined, k);
-  assert.ok(data["gh:anon:https://api.github.com/repos/o/r"], "anonymous responses stay");
-
-  await panel.fn.noteSignInMoved();
-  assert.match(panel.el("sp-gh-status").textContent, /sign in again/);
-  assert.equal(panel.chrome.storage.local.data.signInMoved, undefined, "the note shows once");
-
-  for (const t of ["gho_x", "ghp_x", "github_pat_x", ""]) assert.equal(await panel.fn.retireGitHubAppToken(t), t);
-});
-
 test("the shipped client ID is an OAuth App's, not a GitHub App's", () => {
   const id = loadPanel({ fetch: async () => json({}) }).run("AUTH.clientId");
   assert.doesNotMatch(id, /^Iv/, "GitHub App user tokens can't see PR events in issue timelines");
 });
+
+test("forgetGitHubToken removes the token, the account and everything read with it, keeping public data", async () => {
+  const panel = loadPanel({ fetch: async () => json({}) });
+  const data = panel.chrome.storage.local.data;
+  Object.assign(data, {
+    githubToken: "ghp_x", githubUser: { login: "ada" }, stackProfile: { langs: [] },
+    "gh:auth:/repos/o/secret": { body: 1 }, "gh:anon:/repos/o/open": { body: 2 },
+    map_o_secret: { private: true }, map_o_open: { sha: "t" }, aiApiKey: "gsk_kept",
+    privateAiOk: { "o/secret": ["groq"] },
+  });
+  await panel.fn.forgetGitHubToken();
+  for (const k of ["githubToken", "githubUser", "stackProfile", "gh:auth:/repos/o/secret", "map_o_secret", "privateAiOk"]) assert.equal(data[k], undefined, k);
+  for (const k of ["gh:anon:/repos/o/open", "map_o_open", "aiApiKey"]) assert.ok(data[k], k);
+});
+

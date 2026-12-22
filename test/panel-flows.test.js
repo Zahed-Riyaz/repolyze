@@ -300,3 +300,22 @@ test("the Repo tab opens with the owner's avatar, the repo, its owner, website a
   assert.match(person, /class="repo-avatar"/);
   assert.doesNotMatch(person, /javascript:|repo-homepage/, "only http(s) websites are linked");
 });
+
+test("refreshing the GitHub page re-checks what the panel shows (with ETags), where a reopen would use the cache", async () => {
+  const routes = repoRoutes();
+  const gh = githubMock(routes);
+  const panel = loadPanel({ fetch: gh.fetch });
+  panel.setRepo();
+  panel.run("onRepoPage = true");
+  await panel.fn.updateRepoInfo(); await tick(5);
+  assert.equal(panel.el("repo-description").textContent, "Rockets");
+
+  routes[""] = { ...repoRoutes()[""], description: "Rockets, now reusable" };
+  await panel.fn.fetchRepoData(); await tick(5);
+  assert.equal(panel.el("repo-description").textContent, "Rockets", "inside the fresh window the saved copy is used");
+
+  const before = gh.apiCalls.filter(u => u === "").length;
+  panel.fn.refreshFromPage(); await tick(20);
+  assert.equal(panel.el("repo-description").textContent, "Rockets, now reusable", "a page refresh shows what's there now");
+  assert.equal(gh.apiCalls.filter(u => u === "").length, before + 1, "re-checked once");
+});

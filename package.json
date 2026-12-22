@@ -4,8 +4,13 @@
   "description": "Chrome side panel for exploring GitHub repositories as a contributor",
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
-    "check": "node --check github.js && node --check sidepanel.js && node --check retrieval.js && node --check insights.js && node --check brief.js && node --check flow.js && node --check guide.js && node --check pr-brief.js && node --check ask-focus.js && node --check ollama.js && node --check auth.js && node --check stack.js && node --check territory.js && node --check feature.js && node --check map.js && node --check options.js && node --check background.js && node --check content.js",
-    "eval": "node eval/run.js"
+    "check": "node --check extension/shared/github.js && node --check extension/shared/outline.js && node --check extension/shared/retrieval.js && node --check extension/shared/insights.js && node --check extension/shared/brief.js && node --check extension/shared/flow.js && node --check extension/shared/guide.js && node --check extension/shared/stack.js && node --check extension/panel/sidepanel.js && node --check extension/panel/pr-brief.js && node --check extension/panel/ask-focus.js && node --check extension/panel/auth.js && node --check extension/map/territory.js && node --check extension/map/feature.js && node --check extension/map/map.js && node --check extension/background.js && node --check extension/content.js",
+    "eval": "node eval/run.js",
+    "eval:repos": "node eval/answers/fetch-repos.js",
+    "eval:answers": "node eval/answers/run.js",
+    "eval:unseen:repos": "node eval/unseen/fetch.js",
+    "eval:unseen": "node eval/unseen/run.js",
+    "package": "cd extension && rm -f ../repolyze.zip && zip -X -r -q ../repolyze.zip . -x '.*' && cd .. && unzip -l repolyze.zip | tail -1"
   },
   "engines": {
     "node": ">=22"

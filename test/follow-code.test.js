@@ -56,6 +56,12 @@ test("questionIdentifiers keeps code names from the question, not words or file 
   assert.deepEqual(plain(pure.questionIdentifiers("Why does `backoff` call retryDelay twice in src/net/client.ts and what is MAX_RETRIES?")),
     ["backoff", "retryDelay", "MAX_RETRIES"]);
   assert.deepEqual(plain(pure.questionIdentifiers("How do I set it up?")), []);
+  assert.deepEqual(plain(pure.questionIdentifiers("How does HTTPAdapter send through APIRouter, and when is JSONDecodeError raised?")), ["HTTPAdapter", "APIRouter", "JSONDecodeError"],
+    "a class name that opens with an acronym is a code name");
+  assert.deepEqual(plain(pure.questionIdentifiers("Which APIs, URLs, IDs and PRs does the README mention for OAuth on macOS?")), [], "plurals of acronyms and product names aren't");
+  assert.deepEqual(plain(pure.questionIdentifiers("")), []);
+  assert.deepEqual(plain(pure.questionIdentifiers(null)), []);
+  assert.equal(pure.questionIdentifiers("aOne bTwo cThree dFour eFive fSix gSeven hEight").length, 6, "capped");
 });
 
 test("relatedFiles ranks the import that brings in a name the question asks about first", () => {
@@ -157,6 +163,34 @@ test("checkCitations sorts citations into verified, outside what was read, and f
   assert.deepEqual(c.outOfRange, ["src/net/retry.ts:40"]);
   assert.deepEqual(c.unread, ["src/other.ts:3"]);
   assert.equal(pure.checkCitations("`src/a.ts:900`", [{ path: "src/a.ts" }]).verified, 1, "a PR's changed files cover every line");
+});
+
+test("a citation is matched to the file however its path is written, and to the copy whose lines were read", () => {
+  const read = [{ path: "src/net/retry.ts", start: 10, end: 40 }, { path: "lib/retry.ts", start: 100, end: 120 }, { path: "docs/a.b/notes.md", start: 1, end: 9 }];
+  const check = (text) => plain(pure.checkCitations(text, read));
+  assert.equal(check("`./src/net/retry.ts:12` `/src/net/retry.ts:12` `net/retry.ts:12` `a.b/notes.md:3`").verified, 4, "leading ./ or /, or the last folders only");
+  assert.equal(check("`retry.ts:12` `retry.ts:110`").verified, 2, "two files share the name: each line goes to the one that was read there");
+  assert.deepEqual(check("`retry.ts:60`").outOfRange, ["retry.ts:60"], "in neither");
+  assert.deepEqual(check("`t/retry.ts:12` `SRC/net/retry.ts:12` `../src/net/retry.ts:12`").unread, ["t/retry.ts:12", "SRC/net/retry.ts:12", "../src/net/retry.ts:12"],
+    "part of a folder name, another case or a path outside the repo is a different file");
+  assert.equal(pure.resolveCitedPath("retry.ts", read, 110), "lib/retry.ts");
+  assert.equal(pure.resolveCitedPath("retry.ts", read), "src/net/retry.ts", "no line: the first one read");
+
+  const html = pure.linkifyCitations(pure.renderMarkdown("`./src/net/retry.ts:12` `retry.ts:110`"), { owner: "o", repo: "r" }, "main", read);
+  assert.match(html, /href="https:\/\/github\.com\/o\/r\/blob\/main\/src\/net\/retry\.ts#L12"/);
+  assert.match(html, /href="https:\/\/github\.com\/o\/r\/blob\/main\/lib\/retry\.ts#L110"/);
+});
+
+test("line numbers at the edges: the last line read, just past it, line 0, a backwards range", () => {
+  const read = [{ path: "src/a.ts", start: 10, end: 40 }];
+  const c = plain(pure.checkCitations("`src/a.ts:10` `src/a.ts:40` `src/a.ts:38-42` `src/a.ts:40-10` `src/a.ts:9` `src/a.ts:41` `src/a.ts:0` `src/a.ts:38-43`", read));
+  assert.equal(c.verified, 4, "a range may run two lines past the excerpt; 40-10 is read as 10-40");
+  assert.deepEqual(c.outOfRange, ["src/a.ts:9", "src/a.ts:41", "src/a.ts:0", "src/a.ts:38-43"]);
+  assert.equal(pure.checkCitations("`src/a.ts:0`", [{ path: "src/a.ts" }]).verified, 0, "there is no line 0, even in a file read whole");
+  assert.deepEqual(plain(pure.checkCitations("", read)), { total: 0, verified: 0, outOfRange: [], unread: [] });
+  assert.deepEqual(plain(pure.checkCitations(null, read)), { total: 0, verified: 0, outOfRange: [], unread: [] });
+  assert.equal(pure.checkCitations("`src/a.ts:12`", []).unread.length, 1, "nothing was read");
+  assert.equal(pure.checkCitations("at `12:30` on `localhost:3000`, see `http://x.dev:80` and `key:1`", read).total, 0, "times, hosts and URLs aren't citations");
 });
 
 test("citations are linked when verified, marked when not, and the answer gets a note", () => {

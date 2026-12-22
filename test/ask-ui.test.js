@@ -71,6 +71,14 @@ test("the empty chat shows the repo's own starters, or a way to set up an AI pro
   none.fn.renderChatStarters();
   assert.match(none.el("chat-starters").innerHTML, /chat-setup-btn">Set up an AI provider/);
   assert.doesNotMatch(none.el("chat-starters").innerHTML, /starter-chip/);
+
+  // Saving a key swaps the set-up button for the starters, without reopening the repo
+  none.fn.initSettingsTab();
+  none.run(`aiProvider = "gemini"`);
+  none.el("sp-api-key").value = "AQ.new-key";
+  await none.el("sp-save-btn").listeners.click[0]();
+  assert.doesNotMatch(none.el("chat-starters").innerHTML, /chat-setup-btn/);
+  assert.match(none.el("chat-starters").innerHTML, /starter-chip/);
 });
 
 test("the header names the model in use and offers Clear only when there's something to clear", () => {
@@ -133,4 +141,115 @@ test("only one answer at a time: a second send while one is on its way is ignore
   panel.fn.stopAnswer();
   await first;
   assert.equal(plain(panel.run("chatMessages")).filter(m => m.role === "user").length, 1);
+});
+
+// ── History ──────────────────────────────────────────────────────────────────
+test("chat history is kept per repo, the newest 50 messages, and one repo never shows another's", async () => {
+  const panel = loadPanel();
+  const msg = (i) => ({ role: i % 2 ? "bot" : "user", text: `m${i}`, time: 1 });
+  await panel.fn.saveChatHistory({ owner: "o", repo: "rocket" }, Array.from({ length: 64 }, (_, i) => msg(i)));
+  await panel.fn.saveChatHistory({ owner: "o", repo: "other" }, [msg(0)]);
+  const stored = panel.chrome.storage.local.data;
+  assert.equal(stored.chat_o_rocket.length, 50);
+  assert.deepEqual([stored.chat_o_rocket[0].text, stored.chat_o_rocket[49].text], ["m14", "m63"], "the oldest are dropped");
+
+  panel.setRepo("o", "other");
+  await panel.fn.loadChatHistory();
+  assert.deepEqual(plain(panel.run("chatMessages")).map(m => m.text), ["m0"]);
+  panel.setRepo("o", "never-asked");
+  await panel.fn.loadChatHistory();
+  assert.deepEqual(plain(panel.run("chatMessages")), [], "a repo with no history starts empty");
+  await panel.fn.saveChatHistory(null, [msg(1)]);
+  assert.deepEqual(Object.keys(stored).filter(k => k.startsWith("chat_")).sort(), ["chat_o_other", "chat_o_rocket"], "no repo, nothing saved");
+});
+
+// ── Private repositories ─────────────────────────────────────────────────────
+function privatePanel({ meta = { default_branch: "main", private: true } } = {}) {
+  const sent = [];
+  const contents = Object.fromEntries(Object.entries(RAW).map(([p, t]) => [`/contents/${p}`, { content: Buffer.from(t).toString("base64"), encoding: "base64" }]));
+  const gh = githubMock({ "": meta, "/git/trees/HEAD?recursive=1": TREE, ...contents }, { raw: RAW, ai: async (url) => { sent.push(url); return sseReply("The engine burns fuel."); } });
+  const panel = loadPanel({ fetch: gh.fetch });
+  panel.setRepo();
+  panel.setToken("tok");
+  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"; chatMessages = []`);
+  const press = (cls) => panel.el("private-note").onclick({ target: { closest: (sel) => (sel === cls ? {} : null) } });
+  return { panel, sent, press };
+}
+
+test("a private repo: nothing goes to the AI until it's allowed, then the waiting question is sent; asked once per provider", async () => {
+  const { panel, sent, press } = privatePanel();
+  await ask(panel, "How does the engine work?");
+  assert.equal(sent.length, 0, "nothing sent before the OK");
+  assert.equal(panel.el("private-note").hidden, false);
+  assert.match(panel.el("private-note").innerHTML, /o\/r is private\.[\s\S]*Groq[\s\S]*Nothing has been sent yet/);
+  assert.equal(panel.el("chat-input").value, "How does the engine work?", "the question waits in the box");
+  assert.deepEqual(plain(panel.run("chatMessages")), []);
+
+  await press(".private-allow");
+  assert.ok(sent.length > 0);
+  assert.equal(panel.el("private-note").hidden, true);
+  const last = plain(panel.run("chatMessages")).at(-1);
+  assert.equal(last.text, "The engine burns fuel.");
+  assert.deepEqual(last.sources.map(s => s.path), ["README.md"], "the edited file list is kept");
+  assert.deepEqual(plain(panel.chrome.storage.local.data.privateAiOk), { "o/r": ["groq"] });
+
+  const before = sent.length;
+  await ask(panel, "And the orbit?");
+  assert.ok(sent.length > before, "not asked again");
+  assert.equal(panel.el("private-note").hidden, true);
+
+  const n = sent.length;
+  panel.run(`aiProvider = "gemini"`);
+  await ask(panel, "And the fuel?");
+  assert.equal(sent.length, n, "another provider needs its own OK");
+  assert.match(panel.el("private-note").innerHTML, /Gemini's free tier, Google may use/);
+});
+
+test("a private repo: Don't send keeps the question and sends nothing; so does changing repo", async () => {
+  const { panel, sent, press } = privatePanel();
+  await ask(panel, "How does the engine work?");
+  await press(".private-cancel");
+  assert.equal(panel.el("private-note").hidden, true);
+  assert.equal(panel.el("chat-input").value, "How does the engine work?");
+  await ask(panel, "How does the engine work?");
+  assert.equal(panel.el("private-note").hidden, false, "asked again next time");
+  await panel.fn.loadChatHistory(); // what opening another repo runs
+  assert.equal(panel.el("private-note").hidden, true);
+  assert.equal(sent.length, 0);
+  assert.equal(panel.chrome.storage.local.data.privateAiOk, undefined);
+});
+
+test("a private repo: the map's function list waits for the same OK; if we can't tell whether a repo is private, nothing is sent", async () => {
+  const { panel, sent, press } = privatePanel();
+  const index = [{ path: "a.ts", name: "burn", line: 1, doc: "" }];
+  assert.deepEqual(plain(await panel.fn.featurePickWithAI("How does fuel work?", [], index)), { error: "private" });
+  assert.equal(sent.length, 0);
+  await press(".private-allow");
+  assert.equal(sent.length, 0, "allowing sends nothing by itself when no question is waiting");
+  assert.ok((await panel.fn.featurePickWithAI("How does fuel work?", [], index)).picks);
+  assert.equal(sent.length, 1);
+
+  const unknown = privatePanel({ meta: () => new Response("{}", { status: 500 }) });
+  await ask(unknown.panel, "How does the engine work?");
+  assert.equal(unknown.sent.length, 0);
+  assert.equal(plain(unknown.panel.run("chatMessages")).at(-1).error, true);
+});
+
+test("a public repo is never asked about", async () => {
+  const { panel, sent } = privatePanel({ meta: { default_branch: "main", private: false } });
+  await ask(panel, "How does the engine work?");
+  assert.ok(sent.length > 0);
+  assert.notEqual(panel.el("private-note").hidden, false);
+});
+
+// ── Files ────────────────────────────────────────────────────────────────────
+test("the box says to mention files; an answer whose citations don't check out offers to change its files", () => {
+  const html = require("fs").readFileSync(require("path").join(__dirname, "../extension/panel/sidepanel.html"), "utf8");
+  assert.match(html, /Mention files for best results!/);
+  const { fn } = loadPanel();
+  const sources = [{ path: "src/a.ts", start: 1, end: 20 }];
+  assert.match(fn.citationNoteHtml("See `src/a.ts:90`.", sources, { editable: true }), /class="note-files">Change the files it read</);
+  assert.match(fn.citationNoteHtml("word ".repeat(100), sources, { editable: true }), /note-files/, "and one that cites nothing");
+  assert.doesNotMatch(fn.citationNoteHtml("See `src/a.ts:90`.", sources), /note-files/, "not where the file list can't be changed (a PR)");
+  assert.equal(fn.citationNoteHtml("See `src/a.ts:9`.", sources, { editable: true }), "", "a checked answer gets no note");
 });

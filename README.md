@@ -22,7 +22,7 @@ From source, until it's on the Chrome Web Store:
 
 1. Clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose this folder.
+3. Click **Load unpacked** and choose the `extension` folder.
 4. Open any GitHub repository and click the Repolyze icon.
 
 ## Set up
@@ -36,7 +36,6 @@ From source, until it's on the Chrome Web Store:
 | Gemini | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) | Free tier |
 | OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | Paid |
 | Anthropic | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) | Paid |
-| Ollama | none | Runs on your computer; Settings shows the setup commands for your OS |
 
 ## Privacy
 

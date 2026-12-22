@@ -162,6 +162,9 @@ test("the PR brief shows status, activity, files with owners and people for 5 AP
   await panel.fn.showPrBrief(basePr);
   const body = panel.el("pr-brief-body").innerHTML;
   assert.match(body, /class="verdict verdict-maybe"[\s\S]*<strong>Waiting on re-review<\/strong>[\s\S]*class="verdict-why">[^<]*@ada requested changes/, "reasons as one line");
+  assert.match(body.split('class="brief-rail')[0], /<strong>Waiting on re-review<\/strong>[\s\S]*class="hero-num"[^>]*>#\d+ ↗[\s\S]*class="brief-title">[\s\S]*class="pr-branch"/, "one lead tile: the status, then the PR");
+  assert.doesNotMatch(body, /brief-stub/, "no separate ticket header once loaded");
+  assert.match(body, /<div class="brief-rail">/, "sections as cards, not numbered");
   assert.match(body, /@ada requested changes/);
   assert.match(body, /Waiting on @bob/);
   assert.match(body, /All 1 checks passed/);

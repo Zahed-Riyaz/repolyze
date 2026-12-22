@@ -1,0 +1,11 @@
+[
+  { "name": "axios", "owner": "axios", "repo": "axios", "sha": "ff6f62894640782779f6aeefdc752f02acbed3b4", "set": "dev" },
+  { "name": "celery", "owner": "celery", "repo": "celery", "sha": "372ea194d3d616c7ab84e8e083000592f765c5ce", "set": "dev" },
+  { "name": "fastify", "owner": "fastify", "repo": "fastify", "sha": "780cf49b660e916baa11987846d081b24f49f24f", "set": "dev" },
+  { "name": "hono", "owner": "honojs", "repo": "hono", "sha": "f740898a125172f74040fcbd6d75f3f5d1ea624e", "set": "dev" },
+  { "name": "paperless-ngx", "owner": "paperless-ngx", "repo": "paperless-ngx", "sha": "f7876bf622bd56354826b3b888e7c76d2db86ce7", "set": "dev" },
+  { "name": "scrapy", "owner": "scrapy", "repo": "scrapy", "sha": "585bfeca02fe6a089d431439958ff8b7c7ac610c", "set": "dev" },
+  { "name": "aiohttp", "owner": "aio-libs", "repo": "aiohttp", "sha": "c941fb258a5cb356065c9b4f59db3922e6c952df", "set": "locked" },
+  { "name": "trpc", "owner": "trpc", "repo": "trpc", "sha": "cc244082da130563811707d8d3bd0bbfef1c99dd", "set": "locked" },
+  { "name": "wagtail", "owner": "wagtail", "repo": "wagtail", "sha": "da0145e1c1dde4e3d3cada3ec3c3fbdfc784cea4", "set": "locked" }
+]

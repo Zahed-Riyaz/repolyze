@@ -51,19 +51,16 @@ const issue = (title, body = "", labels = []) => ({ number: 1, title, body, labe
 const PY_REPO = { repoLangs: new Map([["Python", 0.9], ["TypeScript", 0.1]]), termDf: new Map([["llm", 0.8], ["docker", 0.1]]) };
 
 test("issueFit marks what sets an issue apart, not what's true of the whole repo", () => {
-  const ts = plain(pure.issueFit(issue("Graph viewer crashes in Docker"), PROFILE, ["web/graph.ts"], PY_REPO));
-  assert.equal(ts.tier, "great", "your main language, in the repo's minority part");
-  assert.deepEqual(ts.reasons, ["TypeScript — web/graph.ts", "mentions docker"]);
-
-  const py = plain(pure.issueFit(issue("LLM tool calls re-executed"), PROFILE, ["core/stream.py"], PY_REPO));
-  assert.equal(py.tier, null, "Python in a 90%-Python repo, and 'llm' in most issues, set nothing apart");
-  assert.deepEqual(py.reasons, []);
-
-  const stretch = plain(pure.issueFit(issue("Panic in the allocator"), PROFILE, ["core/alloc.rs"], PY_REPO));
-  assert.deepEqual(stretch.other, ["Rust"]);
+  const ts = pure.issueFit(issue("Graph viewer crashes in Docker"), PROFILE, ["web/graph.ts"], PY_REPO).score;
+  const py = pure.issueFit(issue("LLM tool calls re-executed"), PROFILE, ["core/stream.py"], PY_REPO).score;
+  const stretch = pure.issueFit(issue("Panic in the allocator"), PROFILE, ["core/alloc.rs"], PY_REPO).score;
+  assert.ok(ts >= 55, "your main language, in the repo's minority part, plus a rare term you know");
+  assert.ok(py < 12, "Python in a 90%-Python repo, and 'llm' in most issues, set nothing apart");
+  assert.equal(stretch, 0, "a language you don't use earns nothing");
+  assert.ok(ts > py && py >= stretch);
   assert.equal(pure.issueFit(issue("x"), null, []), null);
   // Without repo context (e.g. no tree), a match still counts in full
-  assert.equal(pure.issueFit(issue("Retry on 503"), PROFILE, ["client/retry.ts"]).tier, "great");
+  assert.ok(pure.issueFit(issue("Retry on 503"), PROFILE, ["client/retry.ts"]).score >= 55);
 });
 
 test("repoLanguageShare and termDocFreq measure what's common in the repo and on the page", () => {

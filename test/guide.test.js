@@ -34,6 +34,19 @@ test("testFileFor follows the usual naming conventions", () => {
   assert.equal(pure.testFileFor("src/other.ts", tree), null);
 });
 
+test("testFileFor picks the test in the file's own language, and never a test for a test", () => {
+  const tree = blobs(["api/db.py", "tests/test_db.py", "api/web/__tests__/db.test.ts", "web/src/__tests__/db.test.ts", "web/src/db.ts", "web/src/view.tsx", "web/test/view.test.ts",
+    "pkg/store.go", "pkg/store_test.go", "a+b/c(1).js", "test/c(1).test.js"]);
+  assert.equal(pure.testFileFor("api/db.py", tree), "tests/test_db.py", "not the TypeScript test that shares its name and sits nearer");
+  assert.equal(pure.testFileFor("web/src/db.ts", tree), "web/src/__tests__/db.test.ts");
+  assert.equal(pure.testFileFor("web/src/view.tsx", tree), "web/test/view.test.ts", "ts and tsx are one language");
+  assert.equal(pure.testFileFor("pkg/store.go", tree), "pkg/store_test.go");
+  assert.equal(pure.testFileFor("a+b/c(1).js", tree), "test/c(1).test.js", "names with regex characters are matched literally");
+  assert.equal(pure.testFileFor("tests/test_db.py", tree), null);
+  assert.equal(pure.testFileFor("Makefile", tree), null);
+  assert.equal(pure.testFileFor("api/db.py", []), null);
+});
+
 // ── Resolving files ──────────────────────────────────────────────────────────
 const TREE = { tree: blobs([
   "src/launch/timer.ts", "src/launch/sequence.ts", "src/net/retry.ts", "test/timer.test.ts", "test/retry.test.ts",
@@ -115,7 +128,7 @@ test("presentation helpers: owners without the org, short folders, guesses kept 
 // ── The card on GitHub (content.js) ──────────────────────────────────────────
 function loadContent() {
   const ctx = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content.js"), "utf8"), ctx); // no chrome/location → doesn't start
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "content.js"), "utf8"), ctx); // no chrome/location → doesn't start
   return ctx;
 }
 
@@ -125,6 +138,18 @@ test("the page card only runs on issue pages", () => {
   assert.deepEqual(plain(c.parseIssuePage("https://github.com/o/r/issues/12#issuecomment-1")), { owner: "o", repo: "r", number: 12 });
   for (const url of ["https://github.com/o/r/issues", "https://github.com/o/r/pull/12", "https://github.com/o/r/issues/new", "https://gist.github.com/o/r/issues/1"]) {
     assert.equal(c.parseIssuePage(url), null, url);
+  }
+});
+
+test("content.js tells the panel about a real reload of the page, and only then", () => {
+  for (const [type, expected] of [["reload", 1], ["navigate", 0], ["back_forward", 0]]) {
+    const sent = [];
+    const c = loadContent();
+    c.performance = { getEntriesByType: () => [{ type }] };
+    c.chrome = { runtime: { sendMessage: async (m) => { sent.push(m); } } };
+    c.notifyIfReloaded();
+    assert.equal(sent.length, expected, type);
+    if (expected) assert.deepEqual(plain(sent[0]), { type: "page-reloaded" });
   }
 });
 
@@ -151,9 +176,17 @@ test("the page card waits to be asked when signed out, and reads verdict → whe
   assert.match(c.guideCardHtml(page, { phase: "error", open: true, error: "<b>x</b>" }), /&lt;b&gt;x&lt;\/b&gt;/, "errors are escaped");
 });
 
+test("the page script never reads a key or token: it asks the worker whether you're signed in", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "extension", "content.js"), "utf8");
+  for (const secret of ["githubToken", "aiApiKey"]) assert.ok(!src.includes(secret), `content.js mentions ${secret}`);
+  assert.match(src, /sendMessage\(\{ type: "signed-in" \}\)/);
+  const bg = fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8");
+  assert.match(bg, /msg\?\.type === "signed-in"[\s\S]*?sendResponse\(\{ signedIn: !!githubToken \}\)/, "the worker answers with a yes/no, never the token");
+});
+
 test("the background worker loads the shared scripts in an order that works", () => {
-  const bg = fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8");
+  const bg = fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8");
   const order = bg.match(/importScripts\(([^)]*)\)/)[1].split(",").map(s => s.trim().replace(/"/g, ""));
-  assert.deepEqual(order, ["github.js", "retrieval.js", "insights.js", "brief.js", "guide.js", "stack.js"]);
-  for (const f of order) assert.ok(fs.existsSync(path.join(__dirname, "..", f)), f);
+  assert.deepEqual(order, ["shared/github.js", "shared/outline.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/guide.js", "shared/stack.js"]);
+  for (const f of order) assert.ok(fs.existsSync(path.join(__dirname, "..", "extension", f)), f);
 });

@@ -84,3 +84,57 @@ test("avatarUrl requests a sized image and tolerates bad input", () => {
   assert.equal(avatarUrl("https://avatars.githubusercontent.com/u/1?v=4", 64), "https://avatars.githubusercontent.com/u/1?v=4&s=64");
   assert.equal(avatarUrl("not a url", 64), "not a url");
 });
+
+// ── Hostile text from GitHub ─────────────────────────────────────────────────
+// Titles, logins, labels, branch names and paths are written by strangers. None
+// of it may reach the page as markup, in any of the places it's shown.
+test("hostile issue, PR, label, user and path text is never rendered as markup", () => {
+  const p = loadPanel();
+  p.setRepo();
+  const X = `"><img src=x onerror=alert(1)>`;
+  const now = new Date().toISOString();
+  const user = { login: X, type: "User", avatar_url: `https://a/${X}`, html_url: `https://github.com/${X}` };
+  const issue = { number: 7, title: X, body: X, state: "open", html_url: `https://github.com/o/r/issues/7${X}`, user, assignees: [user],
+    labels: [{ name: X, color: `fff" onload="alert(1)` }, { name: "bug", color: X }], created_at: now, updated_at: now, comments: 3, author_association: "NONE" };
+  const pr = { ...issue, draft: false, head: { ref: X, sha: "abc", repo: { full_name: X, html_url: X } }, base: { ref: X }, requested_reviewers: [user],
+    merged_at: null, additions: 1, deletions: 1, changed_files: 1, commits: 1 };
+  const repo = { owner: "o", repo: "r" };
+  p.fn.renderPeople({ maintainers: { people: [{ ...user, threads: 1, replies: 1, role: X, owns: [X], codeOwner: true, lastActive: now }], teams: [X] },
+    partialSample: false, contributors: [{ ...user, contributions: 5 }] });
+  const html = {
+    issueCard: p.fn.issueCard(issue),
+    prCard: p.fn.prCard(pr),
+    labelDotHtml: p.fn.labelDotHtml({ name: X, color: X }),
+    briefHeaderHtml: p.fn.briefHeaderHtml(issue),
+    prHeaderHtml: p.fn.prHeaderHtml(pr, pr),
+    reasonsHtml: p.fn.reasonsHtml([1, 2, 3, 4].map(n => ({ tone: "bad", group: "open-pr", text: X, num: n, who: X, when: now, url: `https://github.com/o/r/pull/${n}${X}` }))),
+    briefHeroHtml: p.fn.briefHeroHtml({ tone: "free", verdict: X, item: issue, by: "", advice: X }) /* `by` and `chips` are HTML: their callers escape */,
+    fileRowHtml: p.fn.fileRowHtml(repo, { path: X, why: X, confidence: "high", owners: [X] }),
+    whereToStartHtml: p.fn.whereToStartHtml(repo, [{ path: X, why: X, confidence: "low" }], { items: [{ name: X, kind: "lang", paths: [X] }] }),
+    sourcesHtml: p.fn.sourcesHtml([{ path: X, start: 1, end: 2, via: X, why: X }], X, { editable: true }),
+    citationNoteHtml: p.fn.citationNoteHtml("`x<img src=x onerror=alert(1)>.ts:3`", [{ path: "b.ts", start: 1, end: 2 }]),
+    linkifyCitations: p.fn.linkifyCitations(renderMarkdown("`a.ts:3`"), repo, X, [{ path: "a.ts", start: 1, end: 9 }]),
+    stackLineHtml: p.fn.stackLineHtml({ items: [{ name: X, kind: "tech", paths: [X] }] }, null),
+    renderMarkdown: renderMarkdown(`![a](https://x/${X}) [${X}](https://x.dev) <details ontoggle=alert(1)>`),
+    people: ["maintainers-list", "maintainer-teams", "contributors-list"].map(id => p.el(id).innerHTML).join(""),
+  };
+  for (const [where, out] of Object.entries(html)) {
+    assert.ok(!/<img src=x|<details ontoggle/i.test(out), `${where}: raw tag in ${out.slice(0, 200)}`);
+    // an attribute value can't be closed early: every onerror/onload/ontoggle sits inside escaped text
+    assert.ok(!/"\s*on(error|load|toggle|mouseover)\s*=/i.test(out), `${where}: attribute breakout in ${out.slice(0, 200)}`);
+  }
+  assert.match(html.issueCard, /&lt;img src=x onerror=alert\(1\)&gt;/, "the text is shown, escaped");
+  assert.doesNotMatch(html.labelDotHtml + html.issueCard, /onload/, "a label colour that isn't a hex colour is dropped");
+});
+
+test("small helpers take the odd values GitHub sends", () => {
+  assert.equal(formatNumber(0), "0");
+  assert.equal(formatNumber(1000), "1.0k");
+  assert.equal(avatarUrl(null, 64), null);
+  assert.equal(avatarUrl("", 64), "");
+  assert.equal(escapeHtml(null), "null");
+  assert.equal(escapeHtml(5), "5");
+  assert.equal(renderMarkdown(""), "");
+  assert.equal(formatFileTree({ entries: [], truncated: false }), "");
+  assert.equal(decodeGitHubContent({ content: "" }), "");
+});

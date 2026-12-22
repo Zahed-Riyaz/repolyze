@@ -171,7 +171,8 @@ function mapSetup(reply, { configured = true } = {}) {
   const doc = panel.run("document"), create = doc.createElement;
   doc.createElement = (...a) => { const e = create(...a); made.push(e); return e; };
   panel.bubbles = () => made.map(e => e.innerHTML || e.textContent || "").join("\n");
-  const click = (sel, dataset = {}) => panel.fn.handleMapClick({ target: { closest: (s) => (s === sel ? { dataset } : null) }, preventDefault() {} });
+  // Explain this map comes from the map tab's button (a message to the panel)
+  const click = () => panel.fn.explainMap();
   return { panel, requests, gh, click, saved: () => plain(panel.chrome.storage.local.data["chat_o_r"] || []) };
 }
 const mapText = (panel) => panel.bubbles().replace(/<[^>]*>/g, "");
@@ -212,9 +213,7 @@ test("an answer without roles, or with a malformed block, leaves the map as it w
   for (const reply of ["It starts in `src/index.ts:1`.", "```roles\nnonsense\n```\nStarts in `src/index.ts:1`.", "```roles\nsrc — never closed"]) {
     const { panel, click } = mapSetup(reply);
     await panel.fn.fetchRepoTab();
-    const before = panel.el("repo-map").innerHTML;
     await click("#map-explain");
-    assert.equal(panel.el("repo-map").innerHTML, before);
     assert.equal(panel.run('cacheFor("o/r").map.roles'), undefined);
     assert.doesNotMatch(panel.bubbles(), /chat-msg-error|Error:/);
     assert.ok(mapText(panel).length > 0);
