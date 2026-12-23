@@ -45,7 +45,7 @@ async function launch({ width = 1280, height = 720, scale = 1.5 } = {}) {
       if (req.method() === "OPTIONS") return req.respond({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
       try { const c = await cached(url, req.method(), req.headers()); req.respond({ status: c.status, headers: c.headers, body: Buffer.from(c.body, "base64") }); }
       catch (e) { console.error("fetch fail", url, e.message); req.abort(); }
-    } else if (/^https:\/\/(api\.groq|generativelanguage|api\.openai|api\.anthropic)/.test(url)) req.abort();
+    } else if (/^(https:\/\/(generativelanguage|api\.openai|api\.anthropic)|http:\/\/localhost:11434)/.test(url)) req.abort();
     else req.continue();
   });
   page.on("pageerror", e => console.error("pageerror:", e.message));

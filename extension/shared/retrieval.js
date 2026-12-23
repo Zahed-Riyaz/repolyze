@@ -613,7 +613,7 @@ function mentionedFiles(question, entries) {
 
 // How many paths the picker is shown: a long list is fine for large models but
 // crowds a small model's context and makes it more likely to answer badly.
-const PICKER_SHORTLIST = { groq: 120 };
+const PICKER_SHORTLIST = { ollama: 120 };
 
 function pickerShortlist(provider = aiProvider) {
   return PICKER_SHORTLIST[provider] || 250;
@@ -1094,9 +1094,9 @@ async function findDefinitionByName(name, candidates, read, skip) {
   return null;
 }
 
-// Characters of context each provider gets; Groq's free tier has far tighter
-// token-per-minute limits than the others.
-const CONTEXT_BUDGET = { groq: 14000, gemini: 48000, openai: 40000, anthropic: 40000 };
+// Characters of context each provider gets; a model on your own computer reads
+// a long prompt slowly, so Ollama gets less (about 7k tokens).
+const CONTEXT_BUDGET = { ollama: 24000, gemini: 48000, openai: 40000, anthropic: 40000 };
 
 // The budget for the provider in use
 function contextBudget(provider = aiProvider) {

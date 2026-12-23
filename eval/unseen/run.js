@@ -79,7 +79,7 @@ async function main() {
   const model = args.model || DEFAULT_MODEL[args.live];
   const modes = args.live
     ? [{ mode: "live", budget: args.live, label: `${model} picks`, provider: args.live, model, maxUsd: args.maxUsd / (pins.length * versions.length) }]
-    : [{ mode: "none", budget: "gemini", label: "no model" }, ...["gemini", "anthropic", "groq"].map(budget => ({ mode: "perfect", budget, label: `perfect picks, ${budget}` }))];
+    : [{ mode: "none", budget: "gemini", label: "no model" }, ...["gemini", "anthropic", "ollama"].map(budget => ({ mode: "perfect", budget, label: `perfect picks, ${budget}` }))];
   try {
     const rows = new Map(); // "set|label|version" → rows
     let usd = 0, calls = 0;

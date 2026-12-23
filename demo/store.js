@@ -72,6 +72,6 @@ const PANEL = { x: 690, y: 56, w: 430, h: 660, z: 1.22 }; // runs off the bottom
   await D(() => { const d = document.getElementById("panelf").contentDocument; d.querySelector("#chat-input").value = "@adapters.py how does it work?"; d.querySelector("#send-btn").click(); });
   await waitFor("panelf", ".msg-wrap-bot .msg-sources"); await sleep(400);
   await D(() => { document.getElementById("panelf").contentDocument.getElementById("chat-history").scrollTop = 0; });
-  await save("screenshot-5-ask", { ...S, panel: PANEL, html: side("Ask about the code. <b>Check every answer.</b>", "Answers link to the lines they came from. Type @ to mention a file. Works with your own free Gemini or Groq key.") });
+  await save("screenshot-5-ask", { ...S, panel: PANEL, html: side("Ask about the code. <b>Check every answer.</b>", "Answers link to the lines they came from. Type @ to mention a file. Works with your own free Gemini key, or Ollama on your computer.") });
   await browser.close(); s.close();
 })().catch(e => { console.error(e); process.exit(1); });

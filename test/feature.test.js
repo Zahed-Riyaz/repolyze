@@ -131,7 +131,7 @@ function featurePanel({ ai, configured = true, raw = PY } = {}) {
   }, { raw, ai: ai && (async (_u, init) => { requests.push(JSON.parse(init.body)); return sseReply(ai); }) });
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
-  panel.run(`aiProvider = "groq"; aiApiKey = ${configured ? '"gsk_test"' : '""'};`);
+  panel.run(`aiProvider = "openai"; aiApiKey = ${configured ? '"sk-test"' : '""'};`);
   return { panel, gh, requests };
 }
 

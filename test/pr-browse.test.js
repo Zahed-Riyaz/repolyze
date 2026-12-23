@@ -25,7 +25,7 @@ function panelWith(routes = {}, { repo = true } = {}) {
   const gh = githubMock({ "": { default_branch: "main" }, "/git/trees/HEAD?recursive=1": { tree: [] }, ...detailRoutes(42), ...detailRoutes(43), ...routes });
   const panel = loadPanel({ fetch: gh.fetch });
   if (repo) panel.setRepo();
-  panel.run(`aiProvider = "groq"; aiApiKey = ""`);
+  panel.run(`aiProvider = "openai"; aiApiKey = ""`);
   return { gh, panel };
 }
 
@@ -207,7 +207,7 @@ test("auto-opened briefs never call the AI — they offer to ask in Ask", async 
   const gh = githubMock({ "": { default_branch: "main" }, "/git/trees/HEAD?recursive=1": { tree: [] }, ...detailRoutes(42), ...issueRoutes(7) },
     { ai: async () => { aiCalls++; throw new Error("AI must not be called"); } });
   const panel = loadPanel({ fetch: gh.fetch });
-  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"`);
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"`);
   panel.fn.handleRepoRefresh("https://github.com/o/r/issues/7");
   await tick(20);
   assert.match(panel.el("brief-body").innerHTML, /class="ask-chip" data-kind="issue"/);
@@ -220,7 +220,7 @@ test("auto-opened briefs never call the AI — they offer to ask in Ask", async 
 test("the same PR number in a different repo still opens", async () => {
   const gh = githubMock({ ...detailRoutes(42), "/git/trees/HEAD?recursive=1": { tree: [] } }, { repoPrefix: "/repos/x/y" });
   const panel = loadPanel({ fetch: gh.fetch });
-  panel.run(`aiProvider = "groq"; aiApiKey = ""`);
+  panel.run(`aiProvider = "openai"; aiApiKey = ""`);
   panel.fn.handleRepoRefresh("https://github.com/o/r/pull/42");
   await tick(10);
   panel.fn.handleRepoRefresh("https://github.com/x/y/pull/42");

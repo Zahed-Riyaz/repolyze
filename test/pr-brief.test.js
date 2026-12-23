@@ -153,7 +153,7 @@ function prPanel({ ai = true, onAI, routes = {}, token } = {}) {
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
   if (token) panel.setToken(token);
-  panel.run(ai ? `aiProvider = "groq"; aiApiKey = "k"` : `aiProvider = "groq"; aiApiKey = ""`);
+  panel.run(ai ? `aiProvider = "openai"; aiApiKey = "k"` : `aiProvider = "openai"; aiApiKey = ""`);
   return { gh, panel, aiCalls: () => aiCalls };
 }
 

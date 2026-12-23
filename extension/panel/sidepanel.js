@@ -1,7 +1,7 @@
 // ── State ────────────────────────────────────────────────────────────────────
 let currentRepo = null;
-let aiProvider = "groq";   // "groq" | "gemini" | "openai" | "anthropic"
-let aiApiKey = "";          // API key for cloud providers
+let aiProvider = "gemini"; // "gemini" | "ollama" | "openai" | "anthropic"
+let aiApiKey = "";          // API key for cloud providers (Ollama needs none)
 let chatMessages = []; // [{role:"user"|"bot", text:"...", error?:true}]
 let panelWindowId = null; // the browser window this side panel belongs to
 
@@ -9,13 +9,6 @@ let panelWindowId = null; // the browser window this side panel belongs to
 // add and retire models often, so "Other…" in Settings takes any model ID too.
 // The one place to update when a model is retired or a better one arrives.
 const MODEL_CHOICES = {
-  groq: [
-    { id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B", note: "Fast and reliable; the most generous free-tier limits." },
-    { id: "moonshotai/kimi-k2-instruct", label: "Kimi K2", note: "Moonshot's open model, strong at code. Lower free-tier limits, so long chats may pause." },
-    { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B", note: "OpenAI's open-weight model; strong reasoning." },
-    { id: "qwen/qwen3-32b", label: "Qwen3 32B", note: "Good at code for its size." },
-    { id: "llama-3.1-8b-instant", label: "Llama 3.1 8B", note: "Fastest; weakest answers." },
-  ],
   gemini: [
     { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", note: "Fast, with the most generous free tier. The model Repolyze is tested on." },
     { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", note: "Stronger answers; the free tier allows only a few questions a day." },
@@ -32,6 +25,12 @@ const MODEL_CHOICES = {
     { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Stronger answers; costs more." },
     { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "The strongest; costs the most." },
   ],
+  ollama: [
+    { id: "llama3.1:8b", label: "Llama 3.1 8B", note: "Runs on most laptops (~5 GB download, 8 GB of memory)." },
+    { id: "qwen2.5-coder:7b", label: "Qwen2.5 Coder 7B", note: "Tuned for code; ~5 GB." },
+    { id: "gemma3:12b", label: "Gemma 3 12B", note: "Better answers; needs ~10 GB of memory." },
+    { id: "gpt-oss:20b", label: "GPT-OSS 20B", note: "The strongest of these; needs ~16 GB of memory." },
+  ],
 };
 const MODELS = Object.fromEntries(Object.entries(MODEL_CHOICES).map(([p, list]) => [p, list[0].id]));
 let aiModels = {}; // provider → the model chosen in Settings (unset → the default)
@@ -41,10 +40,16 @@ let aiModels = {}; // provider → the model chosen in Settings (unset → the d
 // through, and the provider's own "invalid key" reply covers a bad one.
 function keyProviderOf(key) {
   if (key.startsWith("sk-ant-")) return "anthropic";
-  if (key.startsWith("gsk_")) return "groq";
   if (key.startsWith("AIza")) return "gemini";
   if (key.startsWith("sk-")) return "openai";
   return null;
+}
+
+// Models a provider has shut down: a saved pick of one is forgotten, so the
+// default answers instead of a 404. Picks for a provider that's gone go too.
+const RETIRED_MODELS = {};
+function dropRetiredModels(models = {}) {
+  return Object.fromEntries(Object.entries(models).filter(([p, id]) => MODEL_CHOICES[p] && !RETIRED_MODELS[p]?.includes(id)));
 }
 
 // The model in use for a provider
@@ -52,7 +57,7 @@ function modelFor(provider = aiProvider) {
   return aiModels[provider] || MODELS[provider];
 }
 
-// "moonshotai/kimi-k2-instruct" → "Kimi K2" (an ID not in the list shows as itself)
+// "openai/gpt-oss-120b" → "GPT-OSS 120B" (an ID not in the list shows as itself)
 function modelLabel(provider, id = modelFor(provider)) {
   return MODEL_CHOICES[provider]?.find(m => m.id === id)?.label || id;
 }
@@ -161,9 +166,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   const stored = await chrome.storage.local.get(["githubToken", "githubUser", "aiProvider", "aiApiKey", "aiModels"]);
   githubToken  = stored.githubToken || "";
   githubUser   = githubToken ? stored.githubUser || null : null;
-  aiProvider   = stored.aiProvider   || "groq";
+  aiProvider   = stored.aiProvider   || "gemini";
   aiApiKey     = stored.aiApiKey     || "";
-  aiModels     = stored.aiModels     || {};
+  aiModels     = dropRetiredModels(stored.aiModels || {});
+  if (Object.keys(aiModels).length !== Object.keys(stored.aiModels || {}).length) chrome.storage.local.set({ aiModels });
 
   initSettingsTab();
   noteProviderRetired();
@@ -182,9 +188,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   refreshRateLimit();
   loadAccountAndStack();
 
-  if (!aiApiKey) {
-    document.querySelector('.tab-btn[data-tab="settings"]')?.click();
-  }
+  // A first open greets you instead of dropping you in Settings
+  document.getElementById("welcome").addEventListener("click", handleWelcomeClick);
+  openWelcome();
 
   // Follow the active tab of this panel's window only — navigation in
   // background tabs or other windows must not hijack the panel.
@@ -228,6 +234,44 @@ async function loadAccountAndStack() {
 // ── View & tab state ──────────────────────────────────────────────────────────
 let onRepoPage = false;
 let lastContentTab = "contribute"; // a repo opens on what's available to work on
+let welcomeOpen = false; // the welcome shows on every open
+const WELCOME_SPLASH_MS = 1100;
+
+// Signed in and an AI provider set up → just the logo, which moves on by itself;
+// otherwise the full welcome with what's left to set up
+function welcomeMode({ githubToken, aiReady } = {}) {
+  return githubToken && aiReady ? "splash" : "setup";
+}
+
+function openWelcome() {
+  const mode = welcomeMode({ githubToken, aiReady: aiConfigured() });
+  welcomeOpen = true;
+  document.getElementById("welcome").classList.toggle("is-splash", mode === "splash");
+  document.getElementById("welcome-step-github").classList.toggle("is-done", !!githubToken);
+  document.getElementById("welcome-step-ai").classList.toggle("is-done", aiConfigured());
+  applyView();
+  if (mode === "splash") setTimeout(() => { if (welcomeOpen) closeWelcome("skip"); }, WELCOME_SPLASH_MS);
+  return mode;
+}
+
+// Leave the welcome: "skip" → the repo (or the not-a-repo screen),
+// "ask" → the Ask tab and its set-up button, "signin" → GitHub sign-in in Settings
+async function closeWelcome(next) {
+  welcomeOpen = false;
+  if (next === "ask") switchTab("chat");
+  else if (next === "signin") {
+    if (signInAvailable()) { switchTab("settings"); startGitHubSignIn(); }
+    else openTokenSettings();
+  } else if (onRepoPage) switchTab(lastContentTab);
+  else applyView();
+}
+
+function handleWelcomeClick(e) {
+  const t = e.target;
+  if (t.closest?.(".welcome-signin")) closeWelcome("signin");
+  else if (t.closest?.(".welcome-ask")) closeWelcome("ask");
+  else if (t.closest?.(".welcome-skip")) { e.preventDefault?.(); closeWelcome("skip"); }
+}
 
 function switchTab(name) {
   document.querySelectorAll(".tab-btn").forEach(t => {
@@ -243,12 +287,14 @@ function switchTab(name) {
   if (name === "chat") { autosizeChatInput(); renderChatHeader(); }
 }
 
-// Settings must stay reachable off-repo, so it overrides the welcome screen
+// Settings must stay reachable from the welcome and off-repo, so it overrides both
 function applyView() {
   const settingsOpen = document.getElementById("settings-tab").classList.contains("active");
-  const showMain = onRepoPage || settingsOpen;
-  document.body.classList.toggle("no-repo", !onRepoPage);
-  document.getElementById("not-repo-msg").style.display = showMain ? "none" : "";
+  const welcome = welcomeOpen && !settingsOpen;
+  const showMain = !welcome && (onRepoPage || settingsOpen);
+  document.body.classList.toggle("no-repo", !onRepoPage || welcome);
+  document.getElementById("welcome").hidden = !welcome;
+  document.getElementById("not-repo-msg").style.display = showMain || welcome ? "none" : "";
   document.getElementById("main-content").style.display = showMain ? "" : "none";
 }
 
@@ -1397,6 +1443,7 @@ async function handleChat({ files = null } = {}) {
   const started = Date.now();
   const setStage = (t) => { if (!isStale()) document.getElementById("typing-stage").textContent = t; };
   const setStatus = (t) => { if (!isStale()) document.getElementById("typing-status").textContent = t; };
+  onAIWait = (s) => setStatus(`${PROVIDER_API[aiProvider]?.name || "The AI"}'s per-minute limit reached — waiting ${Math.ceil(s)} s…`);
   const tick = () => {
     const secs = Math.round((Date.now() - started) / 1000);
     if (!isStale()) document.getElementById("typing-time").textContent = secs >= 2 ? `${secs}s` : "";
@@ -1514,6 +1561,7 @@ async function handleChat({ files = null } = {}) {
     }
   } finally {
     clearInterval(timer);
+    onAIWait = () => {};
     if (activeReply === controller) activeReply = null;
     typingEl.style.display = "none";
     typingFiles.hidden = true;
@@ -1952,7 +2000,7 @@ async function clearChat() {
 // ── Chat starter suggestions ──────────────────────────────────────────────────
 // Shows clickable prompt chips when the chat history is empty.
 // Clicking one fills the input and auto-sends, removing the starters.
-const PROVIDER_NAMES = { groq: "Groq", gemini: "Gemini", openai: "OpenAI", anthropic: "Anthropic" };
+const PROVIDER_NAMES = { gemini: "Gemini", ollama: "Ollama", openai: "OpenAI", anthropic: "Anthropic" };
 
 // The Ask header: which model answers (click to change), and Clear when there's something to clear
 function renderChatHeader() {
@@ -1989,7 +2037,7 @@ function renderChatStarters() {
            <div class="chat-starters-grid">${starters.map(st => st.issue
              ? `<button class="starter-chip starter-issue" data-issue="${st.issue}" title="${escapeHtml(`#${st.issue} ${st.title}`)}">${icon("issue", "icon-sm")}<span>${escapeHtml(st.label)}</span></button>`
              : `<button class="starter-chip" data-q="${escapeHtml(st.q)}"><span>${escapeHtml(st.label)}</span></button>`).join("")}</div>`
-        : `<p class="chat-starters-label">Groq and Gemini are free.</p>
+        : `<p class="chat-starters-label">Gemini is free; Ollama runs on your computer.</p>
            <button class="btn btn-primary chat-setup-btn">Set up an AI provider</button>`}`;
   };
   draw([]);
@@ -2014,7 +2062,7 @@ async function onStarterClick(e) {
   handleChat();
 }
 
-// Settings left by a provider that has since been removed
+// Settings left by a provider that has since been removed (Ollama's model now lives in aiModels)
 const RETIRED_SETTINGS = ["ollamaModel", "ollamaDefaultMoved", "ollamaRetired"];
 
 // A saved provider that no longer exists moves to the default one (with no key,
@@ -2023,7 +2071,7 @@ async function retireUnknownProvider() {
   const { aiProvider: saved } = await chrome.storage.local.get(["aiProvider"]);
   await chrome.storage.local.remove(RETIRED_SETTINGS);
   if (!saved || PROVIDER_API[saved]) return false;
-  await chrome.storage.local.set({ aiProvider: "groq", aiApiKey: "", providerRetired: true });
+  await chrome.storage.local.set({ aiProvider: "gemini", aiApiKey: "", providerRetired: true });
   return true;
 }
 
@@ -2081,15 +2129,15 @@ async function saveChatHistory(repo = currentRepo, messages = chatMessages) {
 // ── Settings tab ──────────────────────────────────────────────────────────────
 function initSettingsTab() {
   const PROVIDER_LABELS = {
-    groq: "Groq API Key", gemini: "Gemini API Key",
+    gemini: "Gemini API Key",
     openai: "OpenAI API Key", anthropic: "Anthropic API Key",
   };
   const PROVIDER_PLACEHOLDERS = {
-    groq: "gsk_...", gemini: "Paste your Gemini key",
+    gemini: "Paste your Gemini key",
     openai: "sk-...", anthropic: "sk-ant-...",
   };
   const PROVIDER_HELP = {
-    groq:      'Free key at <a href="https://console.groq.com/keys" target="_blank">console.groq.com</a>. Free-tier limits differ per model.',
+    ollama:    'Free and private: the model runs on your computer and nothing leaves it. Get it at <a href="https://ollama.com" target="_blank">ollama.com</a>.',
     gemini:    'Free key at <a href="https://aistudio.google.com/app/apikey" target="_blank">aistudio.google.com</a>. Free-tier limits differ per model.',
     openai:    'Key at <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>. Paid per use.',
     anthropic: 'Key at <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com</a>. Paid per use.',
@@ -2101,6 +2149,9 @@ function initSettingsTab() {
     document.querySelectorAll(".sp-pill").forEach(p =>
       p.classList.toggle("active", p.dataset.provider === provider)
     );
+    // Ollama runs locally: no key, but the commands to install and start it
+    const isOllama = provider === "ollama";
+    document.getElementById("sp-key-section").style.display = isOllama ? "none" : "block";
     document.getElementById("sp-key-label").textContent = PROVIDER_LABELS[provider] || "API Key";
     const keyInput = document.getElementById("sp-api-key");
     if (clearKey) {
@@ -2110,9 +2161,19 @@ function initSettingsTab() {
       keyInput.placeholder = PROVIDER_PLACEHOLDERS[provider] || "";
     }
     // The saved key belongs to the provider in use: offer to delete it there
-    document.getElementById("sp-delete-key-btn").hidden = !aiApiKey || provider !== aiProvider;
+    document.getElementById("sp-delete-key-btn").hidden = isOllama || !aiApiKey || provider !== aiProvider;
     document.getElementById("sp-help-links").innerHTML = PROVIDER_HELP[provider] || "";
     renderModelPicker(provider);
+    renderOllamaSetup(provider);
+  }
+
+  // Ollama only: install / download / start commands for the model picked above (ollama.js)
+  let setupOS = detectOS();
+  function renderOllamaSetup(provider, os = setupOS) {
+    setupOS = os;
+    document.getElementById("sp-ollama-setup").innerHTML = provider === "ollama"
+      ? ollamaSetupHtml({ model: pickedModel("ollama"), os, steps: ["install", "pull", "serve"] })
+      : "";
   }
 
   // The model list for a provider: its choices plus "Other…" for any model ID;
@@ -2134,7 +2195,7 @@ function initSettingsTab() {
   function showModelNote(provider) {
     const value = document.getElementById("sp-model").value;
     const note = value === "__other"
-      ? "Any model ID your key can use."
+      ? (provider === "ollama" ? "Any model from ollama.com/library, e.g. qwen3:8b." : "Any model ID your key can use.")
       : MODEL_CHOICES[provider]?.find(m => m.id === value)?.note || "";
     document.getElementById("sp-model-note").textContent = note;
   }
@@ -2149,7 +2210,7 @@ function initSettingsTab() {
   function refreshBadge() {
     const badge  = document.getElementById("sp-active-badge");
     const banner = document.getElementById("sp-quickstart-banner");
-    const configured = !!aiApiKey;
+    const configured = aiConfigured();
     badge.textContent = configured
       ? `Active: ${PROVIDER_NAMES[aiProvider] || aiProvider} — ${modelLabel(aiProvider)}`
       : "Not configured — choose a provider";
@@ -2182,7 +2243,10 @@ function initSettingsTab() {
     custom.hidden = e.target.value !== "__other";
     if (!custom.hidden) custom.focus();
     showModelNote(settingsProvider);
+    renderOllamaSetup(settingsProvider);
   });
+  document.getElementById("sp-model-custom").addEventListener("input", () => renderOllamaSetup(settingsProvider));
+  document.getElementById("sp-ollama-setup").addEventListener("click", (e) => handleOllamaSetupClick(e, (os) => renderOllamaSetup(settingsProvider, os)));
 
   // Provider pill clicks
   document.querySelectorAll(".sp-pill").forEach(pill => {
@@ -2206,9 +2270,10 @@ function initSettingsTab() {
   document.getElementById("sp-save-btn").addEventListener("click", async () => {
     const toSave = { aiProvider: settingsProvider };
     const model = pickedModel(settingsProvider);
-    {
-      aiModels = { ...aiModels, [settingsProvider]: model };
-      toSave.aiModels = aiModels;
+    aiModels = { ...aiModels, [settingsProvider]: model };
+    toSave.aiModels = aiModels;
+    // Ollama needs no key; a cloud key saved before stays for when you switch back
+    if (settingsProvider !== "ollama") {
       // Same provider, key left blank → keep the saved key (e.g. only the model changed)
       const typed = document.getElementById("sp-api-key").value.trim();
       const key = typed || (settingsProvider === aiProvider ? aiApiKey : "");
@@ -2219,7 +2284,7 @@ function initSettingsTab() {
       const keyOf = keyProviderOf(key);
       if (keyOf && keyOf !== settingsProvider) {
         showSpStatus("sp-status",
-          `That looks like a ${PROVIDER_API[keyOf].name} key — pick ${PROVIDER_API[keyOf].name} above, or paste your ${PROVIDER_API[settingsProvider]?.name || settingsProvider} key`,
+          `That looks like ${/^[AEIOU]/.test(PROVIDER_API[keyOf].name) ? "an" : "a"} ${PROVIDER_API[keyOf].name} key — pick ${PROVIDER_API[keyOf].name} above, or paste your ${PROVIDER_API[settingsProvider]?.name || settingsProvider} key`,
           true);
         return;
       }
@@ -2284,7 +2349,7 @@ function initSettingsTab() {
   // Settings saved in another window's panel must reach this one
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    if (changes.aiProvider)  aiProvider  = changes.aiProvider.newValue  || "groq";
+    if (changes.aiProvider)  aiProvider  = changes.aiProvider.newValue  || "gemini";
     if (changes.aiApiKey)    aiApiKey    = changes.aiApiKey.newValue    || "";
     if (changes.aiModels) aiModels = changes.aiModels.newValue || {};
     // A token saved elsewhere without its account → no stale name
@@ -2308,6 +2373,7 @@ function initSettingsTab() {
 
 // New quota, new cache namespace: re-read the limit and reload what's on screen
 async function onGitHubTokenChanged() {
+  if (githubToken && welcomeOpen) { welcomeOpen = false; applyView(); } // signed in from Settings
   ghState.badToken = false;
   ghState.remaining = null;
   ghState.resetAt = 0;
@@ -2350,11 +2416,12 @@ const PROVIDER_API = {
     delta: (json) => (json.candidates?.[0]?.content?.parts || []).map(p => (p.thought ? "" : p.text || "")).join(""),
     badKey: (data) => /api[ _]key/i.test(data.error?.message || ""), // Gemini answers 400 for any bad request
   },
-  groq: {
-    name: "Groq", badKeyStatus: 401,
-    url: () => "https://api.groq.com/openai/v1/chat/completions",
-    headers: () => ({ "Authorization": `Bearer ${aiApiKey}` }),
-    delta: OPENAI_DELTA,
+  // On this computer: no key, and its stream is one JSON object per line (not SSE)
+  ollama: {
+    name: "Ollama", local: true,
+    url: () => OLLAMA_CHAT_URL,
+    headers: () => ({}),
+    delta: (json) => json.message?.content,
   },
   openai: {
     name: "OpenAI", badKeyStatus: 401,
@@ -2372,24 +2439,45 @@ const PROVIDER_API = {
 
 // Send the question to the chosen provider and stream the answer: onChunk gets
 // the full text so far after every piece; resolves with the whole answer.
+// A rate limit whose Retry-After is this short is waited out (twice at most);
+// free tiers count tokens per minute, and one question can make three calls
+const AI_RETRY_MAX_WAIT_S = 60; // a per-minute limit always clears within a minute
+let onAIWait = () => {}; // Ask sets this while answering, to say it's waiting
+
 async function callAIStreaming(contents, onChunk, opts = {}) {
   const provider = PROVIDER_API[aiProvider] ? aiProvider : "gemini";
   const api = PROVIDER_API[provider];
   let response;
-  try {
-    response = await fetch(api.url(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...api.headers() },
-      body: JSON.stringify(providerBody(provider, contents, { temperature: 0.2, ...opts })),
-      signal: opts.signal,
+  for (let attempt = 0; ; attempt++) {
+    try {
+      response = await fetch(api.url(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...api.headers() },
+        body: JSON.stringify(providerBody(provider, contents, { temperature: 0.2, ...opts })),
+        signal: opts.signal,
+      });
+    } catch (err) {
+      if (err?.name === "AbortError") throw err;
+      if (api.local) throw new Error(`Ollama isn't running. Start it in a terminal with: ${ollamaSteps(modelFor("ollama")).serve.cmd}`);
+      throw new Error(`Could not reach ${api.name}. Check your internet connection.`);
+    }
+    if (api.local) await checkOllamaResponse(response);
+    if (response.status !== 429) break;
+    const wait = Number(response.headers.get("retry-after"));
+    if (!response.headers.has("retry-after") || !Number.isFinite(wait)) throw new Error(`${api.name}: Rate limit hit. Try again in a moment.`);
+    if (wait > AI_RETRY_MAX_WAIT_S || attempt >= 2) {
+      const when = wait >= 90 ? `${Math.ceil(wait / 60)} min` : `${Math.max(1, Math.ceil(wait))} s`;
+      throw new Error(`${api.name}: rate limit reached. Try again in ${when}.`);
+    }
+    (opts.onWait || onAIWait)(wait);
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(resolve, wait * 1000);
+      opts.signal?.addEventListener?.("abort", () => { clearTimeout(t); reject(new DOMException("Stopped", "AbortError")); }, { once: true });
     });
-  } catch {
-    throw new Error(`Could not reach ${api.name}. Check your internet connection.`);
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     if (response.status === api.badKeyStatus && (!api.badKey || api.badKey(data))) throw new Error(`${api.name}: Invalid API key. Go to Settings to update it.`);
-    if (response.status === 429) throw new Error(`${api.name}: Rate limit hit. Try again in a moment.`);
     throw new Error(`${api.name} ${response.status}: ${data.error?.message || "Unknown error"}`);
   }
 
@@ -2402,6 +2490,14 @@ async function callAIStreaming(contents, onChunk, opts = {}) {
     buf += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true }); // the last event may have no newline after it
     const lines = buf.split("\n"); buf = lines.pop();
     for (const line of lines) {
+      if (api.local) { // Ollama: {"message":{"content":"…"},"done":false} per line
+        let event;
+        try { event = JSON.parse(line); } catch { continue; }
+        if (event?.error) throw new Error(`Ollama: ${event.error}`);
+        if (event?.message?.content) { full += event.message.content; onChunk(full); }
+        if (event?.done) return full;
+        continue;
+      }
       if (!line.startsWith("data:")) continue;
       const raw = line.slice(5).trim();
       if (raw === "[DONE]") return full; // OpenAI-style end marker
@@ -2417,6 +2513,19 @@ async function callAIStreaming(contents, onChunk, opts = {}) {
   return full;
 }
 
+const OLLAMA_CHAT_URL = "http://localhost:11434/api/chat";
+
+// Ollama answered but not with an answer: blocked (started without the
+// extension allowed) or the model isn't downloaded — say which command fixes it
+async function checkOllamaResponse(response) {
+  if (response.ok) return;
+  const steps = ollamaSteps(modelFor("ollama"));
+  if (response.status === 403) throw new Error(`Ollama is blocking Repolyze. Quit Ollama, then start it with: ${steps.serve.cmd}`);
+  const text = await response.text().catch(() => "");
+  if (response.status === 404 || /not found/i.test(text)) throw new Error(`Ollama doesn't have ${modelFor("ollama")} yet. Download it with: ${steps.pull.cmd}`);
+  throw new Error(`Ollama ${response.status}: ${text.slice(0, 200) || "Unexpected error"}`);
+}
+
 // Request body for each provider: instructions go in its dedicated system slot.
 // Claude models that still accept a sampling temperature: Claude 3, Haiku 4.5, Sonnet 4.x, Opus 4.0–4.6
 function claudeTakesTemperature(model) {
@@ -2429,7 +2538,15 @@ function providerBody(provider, contents, { system, temperature = 0.2 } = {}) {
   switch (provider) {
     case "gemini":
       return { contents, ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), generationConfig: { temperature } };
-    case "groq":
+    case "ollama": {
+      // Ollama's context window defaults to a few thousand tokens and silently
+      // cuts a longer prompt, so size it to what's being sent plus the answer
+      const chars = (system || "").length + chat.reduce((n, m) => n + m.content.length, 0);
+      const needed = Math.ceil(chars / 3.5) + 1536;
+      let numCtx = 8192;
+      while (numCtx < needed && numCtx < 32768) numCtx *= 2;
+      return { model: modelFor("ollama"), messages: withSystem, stream: true, options: { temperature, num_ctx: numCtx } };
+    }
     case "openai":
       return { model: modelFor(provider), messages: withSystem, temperature, stream: true };
     case "anthropic": {

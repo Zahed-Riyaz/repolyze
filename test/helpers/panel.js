@@ -1,4 +1,4 @@
-// Loads the side panel scripts (github.js, retrieval.js, insights.js, brief.js, guide.js, pr-brief.js, ask-focus.js, auth.js, stack.js, territory.js, feature.js, sidepanel.js — in the
+// Loads the side panel scripts (github.js, retrieval.js, insights.js, brief.js, guide.js, pr-brief.js, ask-focus.js, ollama.js, auth.js, stack.js, territory.js, feature.js, sidepanel.js — in the
 // same order as sidepanel.html) into this Node process with in-memory stand-ins
 // for the DOM, chrome.* and fetch, so tests exercise the real code.
 //
@@ -13,7 +13,7 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..", "..", "extension");
-const SCRIPTS = ["shared/github.js", "shared/outline.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/flow.js", "shared/guide.js", "panel/pr-brief.js", "panel/ask-focus.js", "panel/auth.js", "shared/stack.js", "map/territory.js", "map/feature.js", "panel/sidepanel.js"];
+const SCRIPTS = ["shared/github.js", "shared/outline.js", "shared/retrieval.js", "shared/insights.js", "shared/brief.js", "shared/flow.js", "shared/guide.js", "panel/pr-brief.js", "panel/ask-focus.js", "panel/ollama.js", "panel/auth.js", "shared/stack.js", "map/territory.js", "map/feature.js", "panel/sidepanel.js"];
 const SOURCE = SCRIPTS.map(f => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n;\n");
 
 // ── Minimal DOM ──────────────────────────────────────────────────────────────

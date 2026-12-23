@@ -686,8 +686,9 @@ const ASK_PROMPTS = {
   ],
 };
 
+// Set up: a cloud provider with its key, or Ollama (local, no key)
 function aiConfigured() {
-  return !!aiApiKey;
+  return aiProvider === "ollama" || !!aiApiKey;
 }
 
 function aiSetupNoteHtml(what) {

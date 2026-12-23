@@ -158,7 +158,7 @@ function flowPanel({ login = "you" } = {}) {
   }, { raw: RAW, ai: async () => { aiCalls++; return sseReply("no"); } });
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
-  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"; githubUser = ${login ? `{ login: "${login}" }` : "null"}`);
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"; githubUser = ${login ? `{ login: "${login}" }` : "null"}`);
   return { gh, panel, aiCalls: () => aiCalls };
 }
 

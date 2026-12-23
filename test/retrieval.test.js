@@ -207,7 +207,8 @@ function repoPanel({ ai, raw = RAW, repoData = { default_branch: "main" }, route
   const gh = githubMock({ "": repoData, "/git/trees/HEAD?recursive=1": TREE, ...routes }, { raw, ai });
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
-  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"`);
+  // An OpenAI-style stream, on a tight budget (14k characters) so long files have to be cut
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"; CONTEXT_BUDGET.openai = 14000`);
   return { gh, panel };
 }
 
@@ -295,7 +296,7 @@ test("the picker is told to choose entry points for general questions, not to sk
 test("chat context respects the provider's budget", async () => {
   const big = { ...RAW, "src/launch/sequence.ts": Array.from({ length: 5000 }, (_, i) => `const launch${i} = runLaunchSequence(${i});`).join("\n") };
   const { panel } = repoPanel({ raw: big, ai: async () => sseReply('["src/launch/sequence.ts"]') });
-  const budget = panel.run("CONTEXT_BUDGET.groq");
+  const budget = panel.fn.contextBudget();
   const { context } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "runLaunchSequence", null);
   assert.ok(context.length <= budget, `${context.length} > ${budget}`);
 });
@@ -342,7 +343,7 @@ const MIXED_RAW = { "README.md": "# Rocket\nLaunch toolkit.", "src/mid.ts": MID,
 for (const provider of ["openai", "gemini"]) {
   test(`chat context (${provider}): a mid-sized file read with small ones is sent whole, within the budget`, async () => {
     const { panel } = repoPanel({ raw: MIXED_RAW, routes: { "/git/trees/HEAD?recursive=1": MIXED_TREE } });
-    panel.run(`aiProvider = ${JSON.stringify(provider)}`);
+    panel.run(`aiProvider = ${JSON.stringify(provider)}; CONTEXT_BUDGET.openai = 40000`); // the real budgets
     const { context, sources } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "how does it work?", null, () => {},
       { files: ["src/mid.ts", "src/a.ts", "src/b.ts", "src/c.ts"] });
     assert.deepEqual(plain(sources.filter(s => s.path === "src/mid.ts").map(s => [s.start, s.end])), [[1, 300]]);
@@ -351,7 +352,7 @@ for (const provider of ["openai", "gemini"]) {
 }
 
 test("chat context: on a small budget the same file is still cut, and the context stays within it", async () => {
-  const { panel } = repoPanel({ raw: MIXED_RAW, routes: { "/git/trees/HEAD?recursive=1": MIXED_TREE } }); // groq
+  const { panel } = repoPanel({ raw: MIXED_RAW, routes: { "/git/trees/HEAD?recursive=1": MIXED_TREE } }); // 14k
   const { context, sources } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "how does it work?", null, () => {},
     { files: ["src/mid.ts", "src/a.ts", "src/b.ts", "src/c.ts"] });
   assert.ok(context.length <= panel.fn.contextBudget());
@@ -456,7 +457,7 @@ test("a failed, empty or unreadable pick sends exactly what the question's words
 
 test("no function pick when every file fits, or when the question names a function the file defines", async () => {
   const small = longPanel(() => sseReply("[1]"));
-  small.panel.run(`aiProvider = "openai"`); // 40k: the file fits whole
+  small.panel.run(`CONTEXT_BUDGET.openai = 40000`); // the file fits whole
   await small.panel.fn.buildChatContext({ owner: "o", repo: "r" }, LONG_Q, null, () => {}, { files: ["app/views.py"] });
   assert.equal(small.calls.length, 0);
   const named = longPanel(() => sseReply("[1]"));
@@ -506,7 +507,7 @@ test("sharesForPicks: the files being cut pool their shares and the picked funct
 });
 
 test("a picked function too big for an equal share is sent whole when its file is read with other long files", async () => {
-  // Three long files on Groq's budget: equal shares can't hold accept_entry's 60 lines plus the outline
+  // Three long files on a 14k budget: equal shares can't hold accept_entry's 60 lines plus the outline
   const other = (name) => fill(40, i => `def ${name}_${i}(request):\n${fill(8, j => `    step_${j} = compute(request, ${j})  # upload queue`).join("\n")}\n    return step_0\n`).join("\n");
   const raw = { "README.md": "# App", "app/views.py": LONG, "app/jobs.py": other("job"), "app/tasks.py": other("task") };
   const tree = { tree: ["README.md", "app", ...Object.keys(raw).slice(1)].map(p => ({ path: p, type: p.includes(".") ? "blob" : "tree", size: 3000 })) };
@@ -636,7 +637,7 @@ function searchPanel({ signedIn = true, search }) {
     } });
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
-  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"`);
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"`);
   if (signedIn) panel.setToken("tok");
   return { panel, searches, prompt: () => pickerPrompt };
 }
@@ -828,7 +829,7 @@ test("Ask: when the picker fails, a file whose name says nothing but whose code 
     }, { raw, ai: async () => (replies ? sseReply('["apps/jobs/views.py"]') : new Response("busy", { status: 503 })) });
     const panel = loadPanel({ fetch: gh.fetch });
     panel.setRepo();
-    panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"`);
+    panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"`);
     if (priv) panel.setToken("tok");
     const { sources } = await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "What happens when a participant uploads a submission?", null);
     assert.ok(sources.some(s => s.path === "apps/jobs/views.py"));

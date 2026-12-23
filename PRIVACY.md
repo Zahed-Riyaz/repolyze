@@ -2,7 +2,7 @@
 
 ## 1. Effective date
 
-_Effective and last updated: 22 December 2026_
+_Effective and last updated: 23 December 2026_
 
 Changes are published at this address with a new date above. The full history is in the repository's commit log.
 
@@ -19,7 +19,7 @@ Repolyze is a free Chrome extension that helps you contribute to GitHub reposito
 | Data | Category |
 |---|---|
 | Your GitHub token (from **Sign in with GitHub**, or pasted), your GitHub username and avatar | Account information, authentication |
-| Your AI provider, model and API key | Authentication |
+| Your AI provider, model and API key (none for Ollama) | Authentication |
 | Chat history per repository (up to 50 messages) | Content you create |
 | Your stack profile: languages and topics from your own public repositories and bio, and any edits you make to it | Public profile information |
 | Copies of GitHub responses (issues, pull requests, files) | Website content |
@@ -66,7 +66,7 @@ Data leaves your browser only to these services, only when you use a feature, an
 - Your GitHub token is sent **only** to `api.github.com`, so GitHub knows the request is yours.
 - GitHub's [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) applies.
 
-**The AI provider you choose** (Groq, Google Gemini, OpenAI or Anthropic), using your own API key. Only when you ask a question in **Ask**, or ask **How does … work?** on the repo map. What is sent:
+**The AI provider you choose** (Google Gemini, OpenAI or Anthropic, using your own API key; or Ollama, which runs on your own computer). Only when you ask a question in **Ask**, or ask **How does … work?** on the repo map. What is sent:
 - your question and recent messages in that chat;
 - excerpts of the repository's files and docs (such as the README, CONTRIBUTING and config files) and an outline of its file tree;
 - when your question doesn't name a file: a list of file paths and sizes to choose from, some with a short reason they're listed (such as "its code mentions login"). No code is in that list;
@@ -74,6 +74,8 @@ Data leaves your browser only to these services, only when you use a feature, an
 - when you click **Explain this map**: a summary of the repo map (folders, file paths and how the files connect) and excerpts of its main files;
 - when a file chosen for your question is too long to send whole: a numbered list of its function and class names, parameters and one-line descriptions. No code is in that list;
 - when **How does … work?** finds no function by name, or you click **Fill the gaps with AI**: your question and a numbered list of function names with their file paths, line numbers and one-line descriptions. No file contents.
+
+**With Ollama, all of this stays on your computer:** Repolyze sends it to Ollama at `localhost:11434`, and no API key is used. Ollama's own settings decide whether it connects to anything else.
 
 Nothing goes to an AI provider when you browse, open an issue or pull request brief, view the guide card, open the repo map, or when **How does … work?** finds the answer by name. The provider's own privacy policy applies to what you send it. **On Google Gemini's free tier, Google may use what you send to improve its products** (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)); don't ask about private code on a free Gemini key.
 
@@ -105,7 +107,7 @@ Uninstalling the extension deletes everything it stored. What an AI provider or 
 - Keys and tokens are shown in password fields and can be deleted from Settings at any time.
 - The guide card that runs on GitHub's pages never reads your key or token.
 - Text from GitHub and AI providers is escaped before it is shown, so it can't run code in the extension.
-- The extension asks for only the permissions it needs: the side panel, local storage, tabs (to read the active tab's address), and access to GitHub and the four AI providers.
+- The extension asks for only the permissions it needs: the side panel, local storage, tabs (to read the active tab's address), and access to GitHub, the three cloud AI providers, and Ollama on your own computer (`localhost:11434` only).
 
 **Limits:** data in Chrome's local storage is not encrypted by the extension. Anyone with access to your computer and Chrome profile could read it. Protect your device, and delete keys you no longer use.
 

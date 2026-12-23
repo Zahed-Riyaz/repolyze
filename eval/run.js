@@ -9,8 +9,8 @@
 // This repo is served from disk as if it were on GitHub (eval/ itself excluded),
 // so it's offline and repeatable. Without a model, the file picker's fallback
 // (path ranking) stands in for it; set EVAL_AI_PROVIDER and EVAL_AI_KEY to use a
-// real one (e.g. groq / gsk_…), and EVAL_AI_MODEL to pick its model (e.g.
-// moonshotai/kimi-k2-instruct) — the context budget then matches that setup too. Not part of `npm test`: it measures, it doesn't pass or fail.
+// real one (e.g. gemini / AIza…), and EVAL_AI_MODEL to pick its model (e.g.
+// gemini-3.5-flash-lite) — the context budget then matches that setup too. Not part of `npm test`: it measures, it doesn't pass or fail.
 // By default it runs signed in, with GitHub code search answered from the files
 // on disk; --anonymous runs signed out (no code search), the harder case.
 //

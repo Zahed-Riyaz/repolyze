@@ -238,8 +238,8 @@ function briefPanel({ ai = true, comments = [], timeline = [] } = {}) {
   }, { raw: RAW, ai: async () => { aiCalls++; return sseReply("unexpected"); } });
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
-  if (ai) panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"`);
-  else panel.run(`aiProvider = "groq"; aiApiKey = ""`);
+  if (ai) panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"`);
+  else panel.run(`aiProvider = "openai"; aiApiKey = ""`);
   return { gh, panel, aiCalls: () => aiCalls };
 }
 

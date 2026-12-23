@@ -239,7 +239,7 @@ test("a chat reply is saved with its sources to the repo that asked, even if the
     raw: { "README.md": "# Rockets", "src/index.ts": "export function launch() {}" },
     ai: async () => (++aiCalls === 1 ? sseReply('["src/index.ts"]') : sseReply("It starts in `src/index.ts:1`.")),
   });
-  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"; chatMessages = [];`);
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"; chatMessages = [];`);
   panel.el("chat-input").value = "Where does it start?";
   const sending = panel.fn.handleChat();
   panel.setRepo("someone", "else"); // user switches repos mid-reply

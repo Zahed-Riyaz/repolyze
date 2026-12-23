@@ -28,12 +28,12 @@ From source, until it's on the Chrome Web Store:
 ## Set up
 
 - **GitHub (optional).** Use **Sign in with GitHub** in Settings (no permissions asked). This raises the limit from 60 to 5,000 requests an hour and lets briefs search the code. Everything except Ask works signed out.
-- **AI (for Ask).** Pick a provider and paste a key:
+- **AI (for Ask).** Pick a provider and paste a key (Ollama needs none):
 
 | Provider | Key | Notes |
 |---|---|---|
-| Groq | [console.groq.com/keys](https://console.groq.com/keys) | Free tier; a good place to start |
-| Gemini | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) | Free tier |
+| Gemini | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) | Free tier; a good place to start |
+| Ollama | No key: [ollama.com](https://ollama.com) | Runs on your computer; Settings shows the commands to install and start it |
 | OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | Paid |
 | Anthropic | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) | Paid |
 

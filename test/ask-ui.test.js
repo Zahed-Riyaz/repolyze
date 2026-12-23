@@ -1,6 +1,8 @@
 // The Ask tab: starters shaped by the repo, the model in the header, Stop, errors that can be retried
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { loadPanel, tick, plain } = require("./helpers/panel");
 const { githubMock, sseReply } = require("./helpers/github-mock");
 
@@ -42,7 +44,7 @@ function askPanel({ ai, configured = true } = {}) {
   const gh = githubMock({ "": { default_branch: "main" }, "/git/trees/HEAD?recursive=1": TREE }, { raw: RAW, ai });
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
-  panel.run(`aiProvider = "groq"; aiApiKey = ${configured ? '"gsk_test"' : '""'}; chatMessages = []`);
+  panel.run(`aiProvider = "openai"; aiApiKey = ${configured ? '"sk-test"' : '""'}; chatMessages = []`);
   return panel;
 }
 
@@ -84,7 +86,7 @@ test("the empty chat shows the repo's own starters, or a way to set up an AI pro
 test("the header names the model in use and offers Clear only when there's something to clear", () => {
   const panel = askPanel();
   panel.fn.renderChatHeader();
-  assert.match(panel.el("chat-model").innerHTML, /chat-model-dot"><\/span>Groq · /);
+  assert.match(panel.el("chat-model").innerHTML, /chat-model-dot"><\/span>OpenAI · /);
   assert.equal(panel.el("clear-chat-btn").hidden, true);
   panel.run(`chatMessages = [{ role: "user", text: "hi" }]`);
   panel.fn.renderChatHeader();
@@ -126,7 +128,7 @@ test("a failed answer is saved as an error that can be retried, and progress sho
   await ask(panel, "How does orbit work?");
   const last = plain(panel.run("chatMessages")).at(-1);
   assert.equal(last.error, true);
-  assert.match(last.text, /Groq 500: boom/);
+  assert.match(last.text, /OpenAI 500: boom/);
   assert.equal(panel.el("typing-stage").textContent, "Writing", "it got as far as writing");
   assert.equal(panel.el("send-btn").disabled, false);
 });
@@ -171,7 +173,7 @@ function privatePanel({ meta = { default_branch: "main", private: true } } = {})
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
   panel.setToken("tok");
-  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"; chatMessages = []`);
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"; chatMessages = []`);
   const press = (cls) => panel.el("private-note").onclick({ target: { closest: (sel) => (sel === cls ? {} : null) } });
   return { panel, sent, press };
 }
@@ -181,7 +183,7 @@ test("a private repo: nothing goes to the AI until it's allowed, then the waitin
   await ask(panel, "How does the engine work?");
   assert.equal(sent.length, 0, "nothing sent before the OK");
   assert.equal(panel.el("private-note").hidden, false);
-  assert.match(panel.el("private-note").innerHTML, /o\/r is private\.[\s\S]*Groq[\s\S]*Nothing has been sent yet/);
+  assert.match(panel.el("private-note").innerHTML, /o\/r is private\.[\s\S]*OpenAI[\s\S]*Nothing has been sent yet/);
   assert.equal(panel.el("chat-input").value, "How does the engine work?", "the question waits in the box");
   assert.deepEqual(plain(panel.run("chatMessages")), []);
 
@@ -191,7 +193,7 @@ test("a private repo: nothing goes to the AI until it's allowed, then the waitin
   const last = plain(panel.run("chatMessages")).at(-1);
   assert.equal(last.text, "The engine burns fuel.");
   assert.deepEqual(last.sources.map(s => s.path), ["README.md"], "the edited file list is kept");
-  assert.deepEqual(plain(panel.chrome.storage.local.data.privateAiOk), { "o/r": ["groq"] });
+  assert.deepEqual(plain(panel.chrome.storage.local.data.privateAiOk), { "o/r": ["openai"] });
 
   const before = sent.length;
   await ask(panel, "And the orbit?");
@@ -252,4 +254,99 @@ test("the box says to mention files; an answer whose citations don't check out o
   assert.match(fn.citationNoteHtml("word ".repeat(100), sources, { editable: true }), /note-files/, "and one that cites nothing");
   assert.doesNotMatch(fn.citationNoteHtml("See `src/a.ts:90`.", sources), /note-files/, "not where the file list can't be changed (a PR)");
   assert.equal(fn.citationNoteHtml("See `src/a.ts:9`.", sources, { editable: true }), "", "a checked answer gets no note");
+});
+
+// ── Welcome (every open: the set-up steps, or just the logo once set up) ─────
+test("welcomeMode: the set-up steps until signed in and an AI provider is set, then just the logo", () => {
+  assert.equal(pure.welcomeMode({}), "setup");
+  assert.equal(pure.welcomeMode({ githubToken: "gho_x" }), "setup");
+  assert.equal(pure.welcomeMode({ aiReady: true }), "setup");
+  assert.equal(pure.welcomeMode({ githubToken: "gho_x", aiReady: true }), "splash");
+  // Ollama counts as set up with no key
+  const local = askPanel({ configured: false });
+  local.run(`aiProvider = "ollama"; githubToken = "gho_x"`);
+  assert.equal(local.fn.openWelcome(), "splash");
+});
+
+test("every open shows the welcome; a step already done is ticked", () => {
+  const panel = askPanel(); // an AI key, not signed in
+  assert.equal(panel.fn.openWelcome(), "setup");
+  assert.equal(panel.el("welcome").hidden, false);
+  assert.equal(panel.el("welcome").classList.contains("is-splash"), false);
+  assert.equal(panel.el("welcome-step-ai").classList.contains("is-done"), true);
+  assert.equal(panel.el("welcome-step-github").classList.contains("is-done"), false);
+  assert.equal(panel.el("main-content").style.display, "none");
+});
+
+test("signed in with an AI provider: just the logo, then on to the repo by itself", async () => {
+  const panel = askPanel();
+  panel.setToken("gho_x");
+  assert.equal(panel.fn.openWelcome(), "splash");
+  assert.equal(panel.el("welcome").classList.contains("is-splash"), true);
+  assert.equal(panel.el("welcome").hidden, false);
+  await tick(panel.run("WELCOME_SPLASH_MS") + 50);
+  assert.equal(panel.run("welcomeOpen"), false);
+  assert.equal(panel.el("welcome").hidden, true);
+  assert.equal(panel.el("main-content").style.display, "");
+});
+
+test("the welcome shows ahead of the repo; the gear still reaches Settings and comes back to it", () => {
+  const panel = askPanel({ configured: false });
+  panel.run(`welcomeOpen = true`);
+  panel.fn.applyView();
+  assert.equal(panel.el("welcome").hidden, false);
+  assert.equal(panel.el("main-content").style.display, "none");
+  assert.equal(panel.el("not-repo-msg").style.display, "none");
+
+  panel.el("settings-tab").classList.add("active");
+  panel.fn.applyView();
+  assert.equal(panel.el("welcome").hidden, true, "Settings overrides the welcome");
+  assert.equal(panel.el("main-content").style.display, "");
+
+  panel.el("settings-tab").classList.remove("active");
+  panel.fn.applyView();
+  assert.equal(panel.el("welcome").hidden, false, "back from Settings, the welcome is still there");
+});
+
+test("Skip for now shows the repo; off a repo, the not-a-repo screen; nothing is stored", async () => {
+  const panel = askPanel({ configured: false });
+  panel.run(`welcomeOpen = true`);
+  await panel.fn.closeWelcome("skip");
+  assert.equal(panel.run("welcomeOpen"), false);
+  assert.equal(panel.el("welcome").hidden, true);
+  assert.equal(panel.el("main-content").style.display, "");
+  assert.equal(panel.run("lastContentTab"), "contribute");
+  assert.equal((await panel.chrome.storage.local.get(null)).welcomeDone, undefined, "it shows again next time");
+
+  const off = loadPanel();
+  off.run(`welcomeOpen = true; onRepoPage = false`);
+  await off.fn.closeWelcome("skip");
+  assert.equal(off.el("welcome").hidden, true);
+  assert.equal(off.el("not-repo-msg").style.display, "");
+});
+
+test("Set up in Ask opens the Ask tab, where the set-up button is", async () => {
+  const panel = askPanel({ configured: false });
+  panel.run(`welcomeOpen = true`);
+  await panel.fn.closeWelcome("ask");
+  assert.equal(panel.run("lastContentTab"), "chat");
+  assert.equal(panel.run("welcomeOpen"), false);
+});
+
+test("signing in from Settings closes the welcome", async () => {
+  const panel = askPanel({ configured: false });
+  panel.run(`welcomeOpen = true; githubToken = "gho_x"`);
+  await panel.fn.onGitHubTokenChanged().catch(() => {});
+  assert.equal(panel.run("welcomeOpen"), false);
+});
+
+test("the panel no longer jumps to Settings when no AI key is saved", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "extension", "panel", "sidepanel.js"), "utf8");
+  assert.doesNotMatch(src, /if \(!aiApiKey\) \{\s*document\.querySelector\('\.tab-btn\[data-tab="settings"\]'\)/);
+  const html = fs.readFileSync(path.join(__dirname, "..", "extension", "panel", "sidepanel.html"), "utf8");
+  assert.match(html, /<div id="welcome"[^>]*hidden/);
+  assert.match(html, /Welcome to Repolyze/);
+  assert.match(html, /class="[^"]*welcome-signin[^"]*"[^>]*>[\s\S]*?Sign in with GitHub/);
+  assert.match(html, /class="[^"]*welcome-ask[^"]*"[^>]*>Set up in Ask/);
+  assert.match(html, /class="[^"]*welcome-skip[^"]*"[^>]*>Skip for now/);
 });

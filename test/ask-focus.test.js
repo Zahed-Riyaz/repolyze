@@ -43,7 +43,7 @@ function setup() {
   });
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
-  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_test"; chatMessages = [];`);
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-test"; chatMessages = [];`);
   const answers = () => requests.filter(b => /expert on the GitHub repository/.test(b.messages[0].content));
   const saved = () => plain(panel.chrome.storage.local.data["chat_o_r"] || []);
   const chip = (kind, index) => ({ target: { closest: (sel) => (sel === ".ask-chip" ? { dataset: { kind, ...(index === undefined ? {} : { ask: String(index) }) } } : null) }, preventDefault() {} });
@@ -165,7 +165,7 @@ function mapSetup(reply, { configured = true } = {}) {
   }, { raw: MAP_RAW, ai: async (_u, init) => { requests.push(JSON.parse(init.body)); return sseReply(reply); } });
   const panel = loadPanel({ fetch: gh.fetch });
   panel.setRepo();
-  panel.run(`aiProvider = "groq"; aiApiKey = ${configured ? '"gsk_test"' : '""'}; chatMessages = [];`);
+  panel.run(`aiProvider = "openai"; aiApiKey = ${configured ? '"sk-test"' : '""'}; chatMessages = [];`);
   // The fake DOM drops appended nodes, so record the elements the chat creates
   const made = [];
   const doc = panel.run("document"), create = doc.createElement;

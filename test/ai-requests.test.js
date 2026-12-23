@@ -22,11 +22,11 @@ test("every provider gets the instructions in its own system slot, and a low tem
   assert.equal(gemini.generationConfig.temperature, 0.2);
   assert.ok(!JSON.stringify(gemini.contents).includes("RULES"));
 
-  for (const p of ["groq", "openai"]) {
+  for (const p of ["openai", "ollama"]) {
     const body = plain(pure.providerBody(p, contents, opts));
     assert.deepEqual(body.messages[0], { role: "system", content: "RULES" }, p);
     assert.deepEqual(body.messages.slice(1).map(m => m.role), ["user", "assistant", "user"], p);
-    assert.equal(body.temperature, 0.2);
+    assert.equal(p === "ollama" ? body.options.temperature : body.temperature, 0.2, p);
   }
 
   const anthropic = plain(pure.providerBody("anthropic", contents, opts));
@@ -113,7 +113,7 @@ const TREE = { tree: ["README.md", "src/brief.js", "src/launch/timer.ts", "src/l
   .map(p => ({ path: p, type: "blob", size: 800 })) };
 const RAW = { "README.md": "# R", "src/brief.js": "export function showBrief() {}", "src/launch/timer.ts": "export class Timer { tick() {} }", "src/launch/sequence.ts": "export function run() {}" };
 
-function chatPanel({ provider = "groq", ai } = {}) {
+function chatPanel({ provider = "openai", ai } = {}) {
   const requests = [];
   const gh = githubMock({ "": { default_branch: "main" }, "/git/trees/HEAD?recursive=1": TREE }, {
     raw: RAW,
@@ -144,7 +144,7 @@ test("follow-ups keep the previous answer's files: flagged for the picker, and u
 });
 
 test("the picker shortlist is sized to the model", async () => {
-  for (const [provider, max] of [["groq", 120], ["openai", 250]]) {
+  for (const [provider, max] of [["ollama", 120], ["openai", 250]]) {
     const { panel, requests } = chatPanel({ provider, ai: () => sseReply("[]") });
     await panel.fn.buildChatContext({ owner: "o", repo: "r" }, "how does misc work", null);
     const user = (requests[0].messages || []).find(m => m.role === "user")?.content || "";
@@ -180,20 +180,35 @@ test("a chat turn sends rules as a system prompt and the question last, and carr
 });
 
 // ── Choosing a model ─────────────────────────────────────────────────────────
-test("each provider has a default model and a short list, Kimi K2 among Groq's", () => {
+test("each provider has a default model and a short list", () => {
   const { fn, run } = loadPanel();
-  assert.equal(fn.modelFor("groq"), "llama-3.3-70b-versatile");
+  assert.equal(run("aiProvider"), "gemini", "Gemini is the default: free, with a key");
+  assert.equal(fn.modelFor("ollama"), "llama3.1:8b");
+  assert.deepEqual(run("MODEL_CHOICES.ollama").map(m => m.id), ["llama3.1:8b", "qwen2.5-coder:7b", "gemma3:12b", "gpt-oss:20b"]);
   assert.equal(fn.modelFor("anthropic"), "claude-haiku-5-5");
   assert.deepEqual(run("MODEL_CHOICES.anthropic").map(m => m.id), ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]);
-  assert.ok(run("MODEL_CHOICES.groq").some(m => m.id === "moonshotai/kimi-k2-instruct" && m.label === "Kimi K2"));
-  assert.equal(fn.modelLabel("groq", "moonshotai/kimi-k2-instruct"), "Kimi K2");
-  assert.equal(fn.modelLabel("groq", "some/new-model"), "some/new-model", "an ID not in the list shows as itself");
+  assert.equal(fn.modelLabel("ollama", "gpt-oss:20b"), "GPT-OSS 20B");
+  assert.equal(fn.modelLabel("ollama", "qwen3:8b"), "qwen3:8b", "an ID not in the list shows as itself");
+});
+
+test("Ollama's context window is sized to the prompt, since its default silently cuts a long one", () => {
+  const small = plain(pure.providerBody("ollama", contents, {}));
+  assert.equal(small.options.num_ctx, 8192);
+  assert.equal(small.stream, true);
+  const long = [{ role: "user", parts: [{ text: "x".repeat(60000) }] }];
+  assert.equal(plain(pure.providerBody("ollama", long, {})).options.num_ctx, 32768);
+  assert.equal(plain(pure.providerBody("ollama", [{ role: "user", parts: [{ text: "x".repeat(500000) }] }], {})).options.num_ctx, 32768, "capped");
+});
+
+test("a saved model for a provider that's gone is forgotten; a typed-in one is kept", () => {
+  const { fn } = loadPanel();
+  assert.deepEqual(plain(fn.dropRetiredModels({ groq: "openai/gpt-oss-120b", gemini: "gemini-3.8-flash", ollama: "qwen3:8b" })), { gemini: "gemini-3.8-flash", ollama: "qwen3:8b" });
 });
 
 test("the chosen model is what every provider is asked for", async () => {
   const { fn, run } = loadPanel();
-  run(`aiModels = { groq: "moonshotai/kimi-k2-instruct", openai: "gpt-4.1-mini", anthropic: "claude-sonnet-5" }`);
-  assert.equal(fn.providerBody("groq", contents, {}).model, "moonshotai/kimi-k2-instruct");
+  run(`aiModels = { ollama: "qwen3:8b", openai: "gpt-4.1-mini", anthropic: "claude-sonnet-5" }`);
+  assert.equal(fn.providerBody("ollama", contents, {}).model, "qwen3:8b");
   assert.equal(fn.providerBody("openai", contents, {}).model, "gpt-4.1-mini");
   assert.equal(fn.providerBody("anthropic", contents, {}).model, "claude-sonnet-5");
 
@@ -210,8 +225,8 @@ test("Settings: Delete saved key removes the AI key from this browser, and shows
   assert.equal(empty.el("sp-delete-key-btn").hidden, true, "nothing saved → no delete button");
 
   const fresh = loadPanel({ fetch: async () => new Response("{}") });
-  fresh.run(`aiProvider = "groq"; aiApiKey = "gsk_saved"`);
-  Object.assign(fresh.chrome.storage.local.data, { aiProvider: "groq", aiApiKey: "gsk_saved" });
+  fresh.run(`aiProvider = "openai"; aiApiKey = "sk-saved"`);
+  Object.assign(fresh.chrome.storage.local.data, { aiProvider: "openai", aiApiKey: "sk-saved" });
   fresh.fn.initSettingsTab();
   assert.equal(fresh.el("sp-delete-key-btn").hidden, false);
 
@@ -219,7 +234,7 @@ test("Settings: Delete saved key removes the AI key from this browser, and shows
   assert.equal(fresh.chrome.storage.local.data.aiApiKey, undefined, "gone from storage");
   assert.equal(fresh.run("aiApiKey"), "", "and from memory");
   assert.equal(fresh.el("sp-api-key").value, "");
-  assert.equal(fresh.el("sp-api-key").placeholder, "gsk_...", "no masked key left on screen");
+  assert.equal(fresh.el("sp-api-key").placeholder, "sk-...", "no masked key left on screen");
   assert.equal(fresh.el("sp-delete-key-btn").hidden, true);
   assert.match(fresh.el("sp-status").textContent, /deleted from this browser[\s\S]*revoke it/i);
   assert.match(fresh.el("sp-active-badge").textContent, /Not configured/);
@@ -228,9 +243,9 @@ test("Settings: Delete saved key removes the AI key from this browser, and shows
 test("Settings: saving a key brings the delete button back", async () => {
   const panel = loadPanel({ fetch: async () => new Response("{}") });
   panel.fn.initSettingsTab();
-  panel.el("sp-api-key").value = "gsk_new";
+  panel.el("sp-api-key").value = "AIza-new";
   await panel.el("sp-save-btn").listeners.click[0]();
-  assert.equal(panel.chrome.storage.local.data.aiApiKey, "gsk_new");
+  assert.equal(panel.chrome.storage.local.data.aiApiKey, "AIza-new");
   assert.equal(panel.el("sp-delete-key-btn").hidden, false);
 });
 
@@ -241,30 +256,54 @@ test("key and token fields are password fields with a delete button", () => {
   assert.match(panelHtml, /id="sp-clear-gh-btn"[^>]*>Delete token</);
 });
 
+test("a hidden button stays hidden: [hidden] beats .btn's display (Delete saved key showed with no key)", () => {
+  const theme = fs.readFileSync(path.join(__dirname, "..", "extension", "theme.css"), "utf8");
+  assert.match(theme, /\.btn\[hidden\]\s*\{\s*display:\s*none/);
+});
+
 test("Settings: pick a model from the list or any ID, and changing only the model keeps the saved key", async () => {
   const panel = loadPanel({ fetch: async () => new Response("{}") });
-  panel.run(`aiProvider = "groq"; aiApiKey = "gsk_saved"`);
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-saved"`);
   panel.fn.initSettingsTab();
   const select = panel.el("sp-model");
-  assert.match(select.innerHTML, /<option value="llama-3\.3-70b-versatile">Llama 3\.3 70B \(default\)<\/option>[\s\S]*value="moonshotai\/kimi-k2-instruct">Kimi K2<[\s\S]*value="__other">Other…/);
-  assert.equal(select.value, "llama-3.3-70b-versatile");
+  assert.match(select.innerHTML, /<option value="gpt-4o-mini">GPT-4o mini \(default\)<\/option>[\s\S]*value="gpt-4\.1-mini">GPT-4\.1 mini<[\s\S]*value="__other">Other…/);
+  assert.equal(select.value, "gpt-4o-mini");
   assert.equal(panel.el("sp-model-custom").hidden, true);
 
-  select.value = "moonshotai/kimi-k2-instruct";
+  select.value = "gpt-4.1-mini";
   select.dispatch("change", { target: select });
-  assert.match(panel.el("sp-model-note").textContent, /strong at code/);
+  assert.match(panel.el("sp-model-note").textContent, /instructions/i);
   panel.el("sp-api-key").value = ""; // not re-typed
   await panel.el("sp-save-btn").listeners.click[0]();
-  assert.equal(panel.chrome.storage.local.data.aiModels.groq, "moonshotai/kimi-k2-instruct");
-  assert.equal(panel.chrome.storage.local.data.aiApiKey, "gsk_saved", "the saved key is kept");
-  assert.match(panel.el("sp-active-badge").textContent, /Active: Groq — Kimi K2/);
+  assert.equal(panel.chrome.storage.local.data.aiModels.openai, "gpt-4.1-mini");
+  assert.equal(panel.chrome.storage.local.data.aiApiKey, "sk-saved", "the saved key is kept");
+  assert.match(panel.el("sp-active-badge").textContent, /Active: OpenAI — GPT-4\.1 mini/);
 
   select.value = "__other";
   select.dispatch("change", { target: select });
   assert.equal(panel.el("sp-model-custom").hidden, false);
-  panel.el("sp-model-custom").value = "deepseek-r1-distill-llama-70b";
+  panel.el("sp-model-custom").value = "gpt-5";
   await panel.el("sp-save-btn").listeners.click[0]();
-  assert.equal(panel.run("modelFor('groq')"), "deepseek-r1-distill-llama-70b");
+  assert.equal(panel.run("modelFor('openai')"), "gpt-5");
+});
+
+test("Settings: Ollama needs no key, shows how to install and start it, and keeps a saved cloud key", async () => {
+  const panel = loadPanel({ fetch: async () => new Response("{}") });
+  panel.run(`aiProvider = "ollama"; aiApiKey = "sk-saved"`);
+  panel.fn.initSettingsTab();
+  assert.equal(panel.el("sp-key-section").style.display, "none", "no key field");
+  assert.equal(panel.el("sp-delete-key-btn").hidden, true);
+  const setup = panel.el("sp-ollama-setup").innerHTML;
+  assert.match(setup, /ollama pull llama3\.1:8b/);
+  assert.match(setup, /OLLAMA_ORIGINS=&#39;chrome-extension:\/\/\*&#39; ollama serve|OLLAMA_ORIGINS='chrome-extension:\/\/\*' ollama serve/, "started so only extensions, not websites, can use it");
+  await panel.el("sp-save-btn").listeners.click[0]();
+  const data = panel.chrome.storage.local.data;
+  assert.equal(data.aiProvider, "ollama");
+  assert.equal(data.aiApiKey, undefined, "nothing written over the cloud key");
+  assert.equal(panel.run("aiApiKey"), "sk-saved");
+  assert.match(panel.el("sp-active-badge").textContent, /Active: Ollama — Llama 3\.1 8B/);
+  panel.run(`aiApiKey = ""`);
+  assert.equal(panel.fn.aiConfigured(), true, "set up with no key at all");
 });
 
 test("Settings: a key in a format we don't know is saved; another provider's key is caught", async () => {
@@ -275,9 +314,10 @@ test("Settings: a key in a format we don't know is saved; another provider's key
   const panel = loadPanel({ fetch: async () => new Response("{}") });
   panel.run(`aiProvider = "gemini"; aiApiKey = ""`);
   panel.fn.initSettingsTab();
-  panel.el("sp-api-key").value = "gsk_wrong";
+  assert.equal(pure.keyProviderOf("gsk_old-groq-key"), null, "Groq is gone: its keys aren't anyone's");
+  panel.el("sp-api-key").value = "sk-proj-wrong";
   await panel.el("sp-save-btn").listeners.click[0]();
-  assert.match(panel.el("sp-status").textContent, /looks like a Groq key — pick Groq above, or paste your Gemini key/);
+  assert.match(panel.el("sp-status").textContent, /looks like an OpenAI key — pick OpenAI above, or paste your Gemini key/);
   assert.equal(panel.chrome.storage.local.data.aiApiKey, undefined);
 
   panel.el("sp-api-key").value = "AQ.new-format-key";
@@ -292,24 +332,26 @@ test("the answer prompt asks whole-project answers for the entry point, main cla
   assert.match(system, /general knowledge/);
 });
 
-// ── Providers: Gemini, Claude, OpenAI and Groq only ──────────────────────────
-test("only cloud providers: no local server in the model lists, the names, the settings or the manifest", () => {
+// ── Providers: Gemini, Ollama, OpenAI and Anthropic ──────────────────────────
+test("the providers are Gemini, Ollama, OpenAI and Anthropic, everywhere; Groq is gone", () => {
   const { run } = loadPanel({ fetch: async () => json({}) });
-  assert.deepEqual(Object.keys(plain(run("MODEL_CHOICES"))).sort(), ["anthropic", "gemini", "groq", "openai"]);
-  assert.deepEqual(Object.keys(plain(run("PROVIDER_NAMES"))).sort(), ["anthropic", "gemini", "groq", "openai"]);
-  assert.deepEqual(Object.keys(plain(run("Object.fromEntries(Object.keys(PROVIDER_API).map(k => [k, 1]))"))).sort(), ["anthropic", "gemini", "groq", "openai"]);
+  const four = ["anthropic", "gemini", "ollama", "openai"];
+  assert.deepEqual(Object.keys(plain(run("MODEL_CHOICES"))).sort(), four);
+  assert.deepEqual(Object.keys(plain(run("PROVIDER_NAMES"))).sort(), four);
+  assert.deepEqual(Object.keys(plain(run("Object.fromEntries(Object.keys(PROVIDER_API).map(k => [k, 1]))"))).sort(), four);
   const read = (p) => fs.readFileSync(path.join(__dirname, "..", "extension", p), "utf8");
-  assert.doesNotMatch(read("manifest.json"), /localhost|127\.0\.0\.1/, "no permission to reach a local server");
-  for (const file of ["manifest.json", "panel/sidepanel.html", "panel/styles.css"]) assert.doesNotMatch(read(file), /ollama/i, file);
-  assert.doesNotMatch(read("panel/sidepanel.js").replace(/const RETIRED_SETTINGS = \[[^\]]*\];/, ""), /ollama/i, "only the old settings' names, to clear them");
+  const manifest = JSON.parse(read("manifest.json"));
+  assert.ok(manifest.host_permissions.includes("http://localhost:11434/*"), "Ollama's port only");
+  assert.ok(!manifest.host_permissions.some(h => /localhost(?!:11434)|127\.0\.0\.1/.test(h)), "no other local server");
+  for (const file of ["manifest.json", "panel/sidepanel.html", "panel/sidepanel.js", "shared/retrieval.js"]) assert.doesNotMatch(read(file), /groq/i, file);
 });
 
 test("a saved provider that no longer exists moves to the default with no key, its settings are cleared, and Settings says why, once", async () => {
-  const panel = loadPanel({ fetch: async () => json({}), chrome: { local: { aiProvider: "ollama", aiApiKey: "", ollamaModel: "llama3.1:8b", ollamaDefaultMoved: true } } });
+  const panel = loadPanel({ fetch: async () => json({}), chrome: { local: { aiProvider: "groq", aiApiKey: "gsk_old", ollamaModel: "llama3.1:8b", ollamaDefaultMoved: true } } });
   assert.equal(await panel.fn.retireUnknownProvider(), true);
   const data = panel.chrome.storage.local.data;
-  assert.equal(data.aiProvider, "groq");
-  assert.equal(data.aiApiKey, "");
+  assert.equal(data.aiProvider, "gemini");
+  assert.equal(data.aiApiKey, "", "a Groq key is no use to Gemini");
   assert.equal(data.ollamaModel, undefined);
   assert.equal(data.ollamaDefaultMoved, undefined);
   assert.equal(data.providerRetired, true, "remembered so Settings can explain");
@@ -328,6 +370,9 @@ test("a supported provider, or none saved yet, is left alone; old settings are s
   assert.equal(data.ollamaModel, undefined);
   assert.equal(data.ollamaRetired, undefined);
   assert.equal(data.providerRetired, undefined);
+  const local = loadPanel({ fetch: async () => json({}), chrome: { local: { aiProvider: "ollama" } } });
+  assert.equal(await local.fn.retireUnknownProvider(), false, "Ollama is supported");
+  assert.equal(local.chrome.storage.local.data.aiProvider, "ollama");
   const fresh = loadPanel({ fetch: async () => json({}) });
   assert.equal(await fresh.fn.retireUnknownProvider(), false, "a new install has nothing to move");
   assert.equal(fresh.chrome.storage.local.data.providerRetired, undefined);
@@ -371,14 +416,22 @@ test("an answer arrives whole however the network cuts it: mid-line, mid-charact
 test("keep-alives, role-only, empty and malformed events are passed over", async () => {
   const noise = ": keep-alive\n\n" + `data: ${JSON.stringify({ choices: [{ delta: { role: "assistant" } }] })}\n\n` +
     `data: ${JSON.stringify({ choices: [] })}\n\n` + "data: {broken\n\n" + "data: \n\n";
-  assert.equal((await ask("groq", noise + openaiEvent("ok"))).text, "ok");
-  assert.deepEqual(await ask("groq", noise), { text: "", seen: [] }, "no text is an empty answer, not a crash");
-  assert.deepEqual(await ask("groq", ""), { text: "", seen: [] });
+  assert.equal((await ask("openai", noise + openaiEvent("ok"))).text, "ok");
+  assert.deepEqual(await ask("openai", noise), { text: "", seen: [] }, "no text is an empty answer, not a crash");
+  assert.deepEqual(await ask("openai", ""), { text: "", seen: [] });
 });
 
 test("Gemini: CRLF events, and every text part of an event", async () => {
   assert.equal((await ask("gemini", geminiText("a", "b") + geminiText("c"))).text, "abc");
   assert.equal((await ask("gemini", geminiEvent({ candidates: [{ finishReason: "SAFETY" }] }))).text, "", "a blocked reply has no text");
+});
+
+test("Ollama: one JSON object per line, cut anywhere; done ends it; an error is an error", async () => {
+  const line = (o) => JSON.stringify(o) + "\n";
+  const reply = line({ message: { role: "assistant", content: "héllo " } }) + line({ message: { content: "wörld" } }) + "{broken\n" + line({ done: true }) + line({ message: { content: "late" } });
+  for (const sizes of [[1], [3, 7], [4096]]) assert.equal((await ask("ollama", reply, { sizes })).text, "héllo wörld", `reads of ${sizes}`);
+  const failed = await ask("ollama", line({ message: { content: "par" } }) + line({ error: "model runner has unexpectedly stopped" }));
+  assert.match(failed.error, /^Ollama: model runner has unexpectedly stopped/);
 });
 
 test("Claude: only the answer's text is shown, never its thinking", async () => {
@@ -405,19 +458,47 @@ test("a refused request says why: a bad key only when the key is the problem", a
     ["gemini", 404, '{"error":{"message":"models/nope is not found"}}', /^Gemini 404: models\/nope is not found$/],
     ["openai", 401, "{}", /^OpenAI: Invalid API key/],
     ["anthropic", 401, '{"error":{"message":"invalid x-api-key"}}', /^Anthropic: Invalid API key/],
-    ["groq", 429, "<html>busy</html>", /^Groq: Rate limit hit/],
-    ["groq", 413, '{"error":{"message":"Request too large for model"}}', /^Groq 413: Request too large for model$/],
+    ["openai", 429, "<html>busy</html>", /^OpenAI: Rate limit hit/],
+    ["openai", 413, '{"error":{"message":"Request too large for model"}}', /^OpenAI 413: Request too large for model$/],
+    // Ollama: each problem names the command that fixes it
+    ["ollama", 403, "", /^Ollama is blocking Repolyze\. Quit Ollama, then start it with: OLLAMA_ORIGINS=.*ollama serve/],
+    ["ollama", 404, '{"error":"model \'llama3.1:8b\' not found"}', /^Ollama doesn't have llama3\.1:8b yet\. Download it with: ollama pull llama3\.1:8b$/],
+    ["ollama", 500, '{"error":"out of memory"}', /^Ollama 500: .*out of memory/],
     ["anthropic", 529, "not json", /^Anthropic 529: Unknown error$/],
   ];
   for (const [provider, status, body, message] of cases) assert.match((await ask(provider, body, { status })).error, message, `${provider} ${status}`);
 
   const offline = loadPanel({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
-  offline.run(`aiProvider = "groq"; aiApiKey = "key"`);
-  await assert.rejects(offline.fn.callAIStreaming(contents, () => {}), /Could not reach Groq/);
+  offline.run(`aiProvider = "openai"; aiApiKey = "key"`);
+  await assert.rejects(offline.fn.callAIStreaming(contents, () => {}), /Could not reach OpenAI/);
+  offline.run(`aiProvider = "ollama"`);
+  await assert.rejects(offline.fn.callAIStreaming(contents, () => {}), /^Error: Ollama isn't running\. Start it in a terminal with: .*ollama serve/);
+});
+
+test("a rate limit with a short Retry-After is waited out and retried, saying so; a long one says when", async () => {
+  let calls = 0;
+  const waits = [];
+  const panel = loadPanel({ fetch: async () => (++calls === 1
+    ? new Response('{"error":{"message":"Rate limit reached for model"}}', { status: 429, headers: { "retry-after": "0" } })
+    : sseReply("Hello")) });
+  panel.run(`aiProvider = "openai"; aiApiKey = "sk-x"`);
+  assert.equal(await panel.fn.callAIStreaming(contents, () => {}, { onWait: (s) => waits.push(s) }), "Hello");
+  assert.equal(calls, 2);
+  assert.deepEqual(waits, [0]);
+
+  const daily = loadPanel({ fetch: async () => new Response("{}", { status: 429, headers: { "retry-after": "1800" } }) });
+  daily.run(`aiProvider = "openai"; aiApiKey = "sk-x"`);
+  await assert.rejects(daily.fn.callAIStreaming(contents, () => {}), /^Error: OpenAI: rate limit reached\. Try again in 30 min\.$/);
+
+  let tries = 0;
+  const stuck = loadPanel({ fetch: async () => { tries++; return new Response("{}", { status: 429, headers: { "retry-after": "0" } }); } });
+  stuck.run(`aiProvider = "openai"; aiApiKey = "sk-x"`);
+  await assert.rejects(stuck.fn.callAIStreaming(contents, () => {}), /OpenAI: rate limit reached/);
+  assert.equal(tries, 3, "two retries, then it gives up");
 });
 
 test("the key goes to the chosen provider's host only, in its own header, never in the URL", async () => {
-  const hosts = { gemini: "generativelanguage.googleapis.com", groq: "api.groq.com", openai: "api.openai.com", anthropic: "api.anthropic.com" };
+  const hosts = { gemini: "generativelanguage.googleapis.com", openai: "api.openai.com", anthropic: "api.anthropic.com" };
   for (const [provider, host] of Object.entries(hosts)) {
     const calls = [];
     const panel = loadPanel({ fetch: async (url, init) => { calls.push({ url, init }); return streamed(""); } });
@@ -429,4 +510,11 @@ test("the key goes to the chosen provider's host only, in its own header, never 
     assert.ok(!calls[0].init.body.includes("sk-secret-123"), `${provider}: key in the body`);
     assert.ok(Object.values(calls[0].init.headers).some(v => String(v).includes("sk-secret-123")), `${provider}: key in a header`);
   }
+  // Ollama runs on this computer: a saved cloud key is never sent to it
+  const calls = [];
+  const local = loadPanel({ fetch: async (url, init) => { calls.push({ url, init }); return streamed(""); } });
+  local.run(`aiProvider = "ollama"; aiApiKey = "sk-secret-123"`);
+  await local.fn.callAIStreaming(contents, () => {}, { system: "RULES" });
+  assert.equal(calls[0].url, "http://localhost:11434/api/chat");
+  assert.ok(!JSON.stringify(calls[0].init).includes("sk-secret-123"));
 });

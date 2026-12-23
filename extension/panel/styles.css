@@ -1008,6 +1008,64 @@ kbd {
 
 /* ── Not-a-repo welcome ──────────────────────────────────────────────────── */
 #not-repo-msg { flex: 1; overflow-y: auto; }
+#welcome { flex: 1; overflow-y: auto; }
+#welcome[hidden] { display: none; }
+.welcome-steps { list-style: none; margin: 0 0 18px; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.welcome-step {
+  display: flex; gap: 12px; padding: 14px;
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface, var(--bg-elev)); box-shadow: var(--surface-shadow, none);
+}
+.welcome-step > div { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.welcome-step strong { font-size: 13px; }
+.welcome-note { font-size: 12px; color: var(--fg-muted); }
+.welcome-step .btn { align-self: flex-start; margin-top: 6px; }
+.welcome-num {
+  flex: none; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 12px; font-weight: 600;
+  color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.welcome-skip { font-size: 12px; color: var(--fg-muted); }
+.welcome-skip:hover { color: var(--fg); }
+/* A step already done shows a tick instead of its button */
+.welcome-done { display: none; font-size: 12px; color: var(--success, var(--fg-muted)); }
+.welcome-step.is-done .welcome-note, .welcome-step.is-done .btn { display: none; }
+.welcome-step.is-done .welcome-done { display: block; }
+.welcome-step.is-done .welcome-num { font-size: 0; }
+.welcome-step.is-done .welcome-num::after { content: "✓"; font-size: 12px; }
+/* Set up already: just the logo, centred, then on to the repo */
+#welcome.is-splash:not([hidden]) { display: flex; flex-direction: column; }
+#welcome.is-splash .welcome-screen { flex: 1; justify-content: center; padding: 0; }
+#welcome.is-splash .welcome-screen > :not(.welcome-logo) { display: none; }
+#welcome.is-splash .welcome-logo { height: 72px; margin: 0; animation: welcome-logo-in 250ms var(--ease) both, welcome-splash-out 220ms var(--ease) 880ms both; }
+@keyframes welcome-splash-out { to { opacity: 0; transform: scale(1.06); } }
+/* Entrance: the logo settles in, then each line rises in turn (each ≤ 250 ms) */
+@keyframes welcome-logo-in {
+  from { opacity: 0; transform: scale(0.8) rotate(-8deg); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes welcome-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+#welcome .welcome-screen { animation: none; }
+#welcome .welcome-logo { animation: welcome-logo-in 250ms var(--ease) both; }
+#welcome .welcome-title,
+#welcome .welcome-sub,
+#welcome .welcome-step,
+#welcome .welcome-skip { animation: welcome-rise 240ms var(--ease) both; }
+#welcome .welcome-title { animation-delay: 90ms; }
+#welcome .welcome-sub { animation-delay: 150ms; }
+#welcome .welcome-step:nth-child(1) { animation-delay: 230ms; }
+#welcome .welcome-step:nth-child(2) { animation-delay: 310ms; }
+#welcome .welcome-skip { animation-delay: 390ms; }
+.welcome-step { transition: border-color 160ms var(--ease), transform 160ms var(--ease); }
+.welcome-step:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) {
+  #welcome .welcome-logo, #welcome .welcome-title, #welcome .welcome-sub,
+  #welcome .welcome-step, #welcome .welcome-skip, #welcome.is-splash .welcome-logo { animation: none; }
+  .welcome-step:hover { transform: none; }
+}
 .welcome-screen {
   display: flex;
   flex-direction: column;
@@ -1657,3 +1715,38 @@ a.cite-prose.cite-unverified { color: var(--warning); text-decoration-style: das
 .brief-map-arrow { color: var(--fg-subtle); }
 .brief-map-open { flex-shrink: 0; margin-left: auto; }
 .sp-delete-key { margin: -6px 0 12px; }
+
+/* ── Ollama setup steps in Settings (ollama.js) ─────────────────────────── */
+.ollama-setup { margin-top: 10px; }
+.ollama-os-tabs { display: inline-flex; gap: 2px; margin-bottom: 8px; }
+.ollama-os { padding: 2px 9px; border: none; border-radius: var(--r-full); background: transparent; color: var(--fg-muted); font-size: 12px; }
+.ollama-os:hover { color: var(--fg); }
+.ollama-os.active { background: var(--bg-subtle); color: var(--fg); }
+.ollama-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+.ollama-steps li::marker { color: var(--fg-subtle); }
+.ollama-step-title { display: block; margin-bottom: 4px; color: var(--fg); }
+.ollama-cmd { display: flex; align-items: center; gap: 6px; }
+.ollama-cmd code {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-elev);
+  font-size: 11.5px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.ollama-cmd .copy-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+.ollama-cmd .copy-btn:hover { color: var(--fg); border-color: var(--border-strong); }
+.ollama-step-note { display: block; margin-top: 3px; color: var(--fg-subtle); font-size: 11.5px; }
+.pill-tag.tag-local { background: var(--accent-subtle); color: var(--accent); }

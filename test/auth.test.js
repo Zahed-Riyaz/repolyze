@@ -150,10 +150,26 @@ test("forgetGitHubToken removes the token, the account and everything read with 
     githubToken: "ghp_x", githubUser: { login: "ada" }, stackProfile: { langs: [] },
     "gh:auth:/repos/o/secret": { body: 1 }, "gh:anon:/repos/o/open": { body: 2 },
     map_o_secret: { private: true }, map_o_open: { sha: "t" }, aiApiKey: "gsk_kept",
-    privateAiOk: { "o/secret": ["groq"] },
+    privateAiOk: { "o/secret": ["openai"] },
   });
   await panel.fn.forgetGitHubToken();
   for (const k of ["githubToken", "githubUser", "stackProfile", "gh:auth:/repos/o/secret", "map_o_secret", "privateAiOk"]) assert.equal(data[k], undefined, k);
   for (const k of ["gh:anon:/repos/o/open", "map_o_open", "aiApiKey"]) assert.ok(data[k], k);
 });
 
+
+// ── From the welcome screen ──────────────────────────────────────────────────
+test("the welcome's Sign in starts the device flow; without a client ID it opens the token field", async () => {
+  const { panel, gh } = signInPanel();
+  panel.run(`welcomeOpen = true`);
+  panel.fn.closeWelcome("signin");
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(gh.calls.some(c => c.url === "https://github.com/login/device/code"), "device code requested");
+  assert.equal(panel.run("welcomeOpen"), false);
+  panel.fn.cancelGitHubSignIn();
+
+  const noApp = loadPanel({ fetch: async () => new Response("{}") });
+  noApp.run(`AUTH.clientId = ""; welcomeOpen = true`);
+  await noApp.fn.closeWelcome("signin");
+  assert.equal(noApp.el("sp-token-details").open, true);
+});

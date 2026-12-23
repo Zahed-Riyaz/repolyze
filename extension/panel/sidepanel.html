@@ -75,6 +75,35 @@
       <button id="rate-banner-btn" class="btn btn-primary btn-xs" hidden></button>
     </div>
 
+    <div id="welcome" class="welcome-view" hidden>
+      <div class="welcome-screen">
+        <img class="welcome-logo" src="../icons/logo.png" alt="">
+        <h2 class="welcome-title">Welcome to Repolyze</h2>
+        <p class="welcome-sub">Find issues you can take, see where to start, and ask the code questions.</p>
+        <ol class="welcome-steps">
+          <li class="welcome-step" id="welcome-step-github">
+            <span class="welcome-num">1</span>
+            <div>
+              <strong>Sign in with GitHub</strong>
+              <span class="welcome-note">Recommended · 5,000 requests an hour instead of 60 · read-only</span>
+              <span class="welcome-done">Signed in</span>
+              <button class="btn btn-primary welcome-signin"><svg class="icon icon-sm"><use href="#i-github"/></svg>Sign in with GitHub</button>
+            </div>
+          </li>
+          <li class="welcome-step" id="welcome-step-ai">
+            <span class="welcome-num">2</span>
+            <div>
+              <strong>Ask questions with AI</strong>
+              <span class="welcome-note">Optional · free with Gemini, or on your computer with Ollama</span>
+              <span class="welcome-done">AI provider set up</span>
+              <button class="btn welcome-ask">Set up in Ask</button>
+            </div>
+          </li>
+        </ol>
+        <a href="#" class="welcome-skip">Skip for now</a>
+      </div>
+    </div>
+
     <div id="not-repo-msg" style="display:none">
       <div class="welcome-screen">
         <img class="welcome-logo" src="../icons/logo.png" alt="">
@@ -258,17 +287,17 @@
           <div id="sp-quickstart-banner" class="sp-quickstart-banner" style="display:none">
             <div class="sp-qb-icon"><svg class="icon"><use href="#i-bolt"/></svg></div>
             <div class="sp-qb-text">
-              <div class="sp-qb-title">Start with Groq: it's free</div>
+              <div class="sp-qb-title">Start with Gemini: it's free</div>
               <div class="sp-qb-sub">No card · 2 minutes</div>
             </div>
-            <a href="https://console.groq.com/keys" target="_blank" class="sp-qb-link">Get key<svg class="icon icon-sm"><use href="#i-arrow-right"/></svg></a>
+            <a href="https://aistudio.google.com/app/apikey" target="_blank" class="sp-qb-link">Get key<svg class="icon icon-sm"><use href="#i-arrow-right"/></svg></a>
           </div>
 
           <div class="card">
             <p class="sp-section-label">AI provider</p>
             <div class="sp-pills">
-              <button class="sp-pill sp-pill-recommended" data-provider="groq">Groq <span class="pill-tag tag-free">Free</span></button>
-              <button class="sp-pill" data-provider="gemini">Gemini <span class="pill-tag tag-free">Free</span></button>
+              <button class="sp-pill sp-pill-recommended" data-provider="gemini">Gemini <span class="pill-tag tag-free">Free</span></button>
+              <button class="sp-pill" data-provider="ollama">Ollama <span class="pill-tag tag-local">Local</span></button>
               <button class="sp-pill" data-provider="openai">OpenAI <span class="pill-tag">Paid</span></button>
               <button class="sp-pill" data-provider="anthropic">Anthropic <span class="pill-tag">Paid</span></button>
             </div>
@@ -288,6 +317,8 @@
               <select id="sp-model" class="select sp-model-select"></select>
               <input type="text" id="sp-model-custom" class="input sp-text-input" placeholder="Model ID" autocomplete="off" aria-label="Model ID" hidden>
               <p id="sp-model-note" class="sp-help-links"></p>
+              <!-- Ollama: install / download / start commands for the model above (ollama.js) -->
+              <div id="sp-ollama-setup"></div>
             </div>
 
             <button id="sp-save-btn" class="btn btn-primary btn-block">Save</button>
@@ -349,6 +380,7 @@
   <script src="../shared/guide.js"></script>
   <script src="pr-brief.js"></script>
   <script src="ask-focus.js"></script>
+  <script src="ollama.js"></script>
   <script src="auth.js"></script>
   <script src="../shared/stack.js"></script>
   <script src="../map/territory.js"></script>
